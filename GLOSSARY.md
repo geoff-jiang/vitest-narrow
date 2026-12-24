@@ -13,7 +13,7 @@ Removing a test file from the baseline selection because there is evidence the c
 _Avoid_: Filtering, skipping
 
 **Fallback**:
-Keeping the whole baseline selection for a change because the evidence is missing or unclear.
+Keeping every baseline test file that loads one particular changed file, because the evidence for that file is missing or unclear. Other changed files can still be narrowed.
 _Avoid_: Full run
 
 **Recording**:
