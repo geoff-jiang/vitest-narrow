@@ -1,11 +1,36 @@
 // Recordings: what each test file executed and the source it ran against, and the decision they support.
-import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
 import { compare, executed, sha, stripSourceMap, summarize, version } from './source.js'
 
 const FORMAT = 2
 const SETUP = join(import.meta.dirname, 'setup.js')
 const SCRIPT = /\.[cm]?[jt]sx?$/
+// files that change how a module resolves, installs or transforms without being loaded by a test
+const MANIFEST = /^(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(lock|workspace)\.yaml|bun\.lockb?|deno\.lock|[jt]sconfig.*\.json|\.pnp\.cjs)$/
+// rewritten by installs that leave the lockfile alone
+const INSTALLED = ['.package-lock.json', '.yarn-integrity', '.modules.yaml']
+
+// the manifests in the directories of `files` and every directory above them
+function manifests(files, listed) {
+  const found = new Set()
+  const seen = new Set()
+  for (const file of files) {
+    for (let dir = dirname(file); !seen.has(dir); dir = dirname(dir)) {
+      seen.add(dir)
+      if (!listed.has(dir)) {
+        let names = []
+        try {
+          names = readdirSync(dir).filter((name) => MANIFEST.test(name))
+        } catch {}
+        const installed = INSTALLED.map((name) => join('node_modules', name)).filter((name) => existsSync(join(dir, name)))
+        listed.set(dir, [...names, ...installed].map((name) => join(dir, name)))
+      }
+      listed.get(dir).forEach((manifest) => found.add(manifest))
+    }
+  }
+  return found
+}
 
 function hashFile(file, before = Infinity) {
   try {
@@ -19,6 +44,8 @@ function hashFile(file, before = Infinity) {
 // Why a project cannot be recorded or narrowed, or null.
 export function unsupported(vitest, project) {
   if (vitest.config.coverage.enabled) return 'coverage is enabled'
+  if (vitest.config.shard) return 'sharding is set in config'
+  if (project.config.testNamePattern || vitest.config.testNamePattern || vitest.config.tagsFilter?.length) return 'a test-name filter is set in config'
   if (project.config.browser.enabled) return 'browser mode'
   // VM pools isolate each file in a context, whatever `isolate` says
   if (project.config.isolate === false && !project.config.pool.startsWith('vm')) return '`isolate: false`'
@@ -32,17 +59,26 @@ export function inject(project) {
 }
 
 export class Evidence {
-  constructor(vitest) {
+  constructor(vitest, watch) {
     this.vitest = vitest
+    this.watch = watch
     this.path = join(vitest.viteConfig.cacheDir, 'vitest-narrow.json')
     this.tests = {}
     this.versions = {}
     this.current = new Map()
+    this.listed = new Map()
+    this.hashes = new Map()
+    this.lost = true
     try {
-      const stored = JSON.parse(readFileSync(this.path, 'utf8'))
-      if (stored.format === FORMAT) ({ tests: this.tests, versions: this.versions } = stored)
+      // a checksum, since damage that still parses could remove a test file
+      const [checksum, body] = readFileSync(this.path, 'utf8').split('\n')
+      const stored = checksum === sha(body) && JSON.parse(body)
+      if (stored.format === FORMAT) {
+        ;({ tests: this.tests, versions: this.versions } = stored)
+        this.lost = false
+      }
     } catch {
-      // none yet, or damaged: every test file is kept
+      // none yet, or damaged: every test file runs
     }
   }
 
@@ -72,11 +108,20 @@ export class Evidence {
     ].filter((file) => file !== SETUP)
   }
 
+  manifestsFor(project, dependencies) {
+    return manifests([join(project.config.root, 'package.json'), ...dependencies], this.listed)
+  }
+
   trusted(spec, recording) {
+    const hash = (file) => {
+      if (!this.hashes.has(file)) this.hashes.set(file, hashFile(file))
+      return this.hashes.get(file)
+    }
     return (
       recording.vitest === this.vitest.version &&
-      this.globalFiles(spec.project).every((file) => file in recording.globals) &&
-      Object.entries(recording.globals).every(([file, hash]) => hashFile(file) === hash)
+      recording.node === process.version &&
+      [...this.globalFiles(spec.project), ...this.manifestsFor(spec.project, Object.keys(recording.deps))].every((file) => file in recording.globals) &&
+      Object.entries(recording.globals).every(([file, recorded]) => hash(file) === recorded)
     )
   }
 
@@ -120,11 +165,12 @@ export class Evidence {
     const keep = (reason) => ({ keep: true, reason, fallbacks })
     const recording = this.tests[this.key(spec)]
     const dependencies = this.dependencies(spec)
-    const why = spec.pool === 'typescript' ? 'type-checking tests' : unsupported(this.vitest, spec.project)
+    const why = spec.pool === 'typescript' ? 'type-checking tests' : this.unsupported(spec.project)
     if (why) return keep(why)
+    if (recording?.owed) return keep('did not pass or finish last time')
     if (!recording || !dependencies) return keep('no recording')
     if (this.vitest.cache.getTestSpecificationResult(spec)?.failed) return keep('failed last time')
-    if (!this.trusted(spec, recording)) return keep('configuration, setup files or Vitest version changed')
+    if (!this.trusted(spec, recording)) return keep('configuration, setup files, dependencies or Vitest version changed')
 
     const related = new Set(this.vitest.config.related)
     const triggers = this.vitest.config.forceRerunTriggers
@@ -163,6 +209,29 @@ export class Evidence {
     return reason ? keep(reason) : { keep: false, reason: missed.join('; '), fallbacks }
   }
 
+  unsupported(project) {
+    return this.watch ? 'watch mode is set in config' : unsupported(this.vitest, project)
+  }
+
+  /** Test files outside `run` that must run although Vitest's selection has no reason to. */
+  async owed(run) {
+    const id = (spec) => `${this.key(spec)}\0${spec.pool}`
+    const running = new Set(run.map(id))
+    const all = await this.vitest.globTestSpecifications()
+    return all.filter((spec) => !running.has(id(spec)) && (this.lost || this.tests[this.key(spec)]?.owed))
+  }
+
+  /** Before a run: a test file that is not seen to finish and pass stays owed, however the process ends. */
+  expect(specs) {
+    for (const spec of specs) {
+      if (spec.pool === 'typescript') continue
+      const key = this.key(spec)
+      if (this.unsupported(spec.project)) delete this.tests[key]
+      else this.tests[key] = { owed: true }
+    }
+    this.save()
+  }
+
   /** Replace the recordings of the test files that ran with what the workers reported in `dir`. */
   async record(specs, dir, startTime) {
     const reports = new Map()
@@ -171,15 +240,20 @@ export class Evidence {
       reports.set(`${report.project}\0${relative(this.vitest.config.root, report.file)}`, report)
     }
     const summaries = new Map()
+    // an error outside any test leaves the module "passed"
+    const errors = this.vitest.state.getUnhandledErrors()
+    this.listed.clear()
     for (const spec of specs) {
       const key = this.key(spec)
+      const module = spec.testModule
+      const state = module?.state()
+      // a cancelled run, such as by `bail`, may have skipped tests of a file that looks finished
+      if (spec.pool === 'typescript' || this.vitest.isCancelling || (state !== 'passed' && state !== 'skipped')) continue
+      if (errors.some((error) => !error.VITEST_TEST_PATH || error.VITEST_TEST_PATH === spec.moduleId)) continue
       delete this.tests[key]
       const report = reports.get(key)
       const dependencies = this.dependencies(spec)
-      const module = spec.testModule
-      // a run that skips tests by name cannot show what the whole file executes
-      if (!report || !dependencies || this.vitest.isCancelling || this.vitest.config.testNamePattern || this.vitest.config.tagsFilter?.length) continue
-      if (module?.state() !== 'passed') continue
+      if (state !== 'passed' || !report || !dependencies || this.unsupported(spec.project)) continue
       const environment = module.viteEnvironment?.name
       if (!spec.project.vite.environments[environment]) continue
 
@@ -218,8 +292,11 @@ export class Evidence {
       }
       this.tests[key] = {
         vitest: this.vitest.version,
+        node: process.version,
         environment,
-        globals: Object.fromEntries(this.globalFiles(spec.project).map((file) => [file, hashFile(file, startTime)])),
+        globals: Object.fromEntries(
+          [...this.globalFiles(spec.project), ...this.manifestsFor(spec.project, dependencies)].map((file) => [file, hashFile(file, startTime)]),
+        ),
         deps,
       }
     }
@@ -227,10 +304,11 @@ export class Evidence {
   }
 
   save() {
-    const used = new Set(Object.values(this.tests).flatMap((t) => Object.values(t.deps).map((d) => d.version)))
+    const used = new Set(Object.values(this.tests).flatMap((t) => Object.values(t.deps ?? {}).map((d) => d.version)))
     const versions = Object.fromEntries(Object.entries(this.versions).filter(([id]) => used.has(id)))
     mkdirSync(dirname(this.path), { recursive: true })
-    writeFileSync(`${this.path}.tmp`, JSON.stringify({ format: FORMAT, tests: this.tests, versions }))
+    const body = JSON.stringify({ format: FORMAT, tests: this.tests, versions })
+    writeFileSync(`${this.path}.tmp`, `${sha(body)}\n${body}`)
     renameSync(`${this.path}.tmp`, this.path)
   }
 }
