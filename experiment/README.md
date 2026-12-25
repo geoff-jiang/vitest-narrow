@@ -61,3 +61,22 @@ Elapsed and CPU times are in seconds. CPU time covers the run's child processes.
 - Vitest does not record `node_modules`, so recorded mode does not rerun tests after a dependency update alone.
 - Run Vitest from the repository root with `experiment/.work/` excluded, or it will find the clones' tests.
 - The machine is not checked for other load; `loadBefore` and `loadAfter` record it.
+
+## Bugs
+
+```sh
+node experiment/bugs.mjs hono              # or query, msw
+node experiment/bugs.mjs hono --caught 3   # trial
+```
+
+Injects one fault at a time into the source at the pinned head and runs the full suite, until 100 bugs (`--caught`) are caught. `vitest-narrow` is never run, so it cannot influence the choice. It uses the replay's checkout and `$REPLAY_WORK` (give it its own if a replay is running), writes to `data/`, and resumes where it stopped. To start a repo over, delete `data/<repo>.bugs.jsonl` and its entry in `data/bugs.json`.
+
+**Faults** (`operator`): `comparison`, `logical` and `arithmetic` swaps, `negate-condition`, `off-by-one` (integer literal + 1), `return-value` (returned boolean or string literal), `remove-call` (a call statement becomes `;`), `early-return`. Types, imports, comments and directives are never changed.
+
+**Choice (rule 1):** every possible fault in non-test source is hashed with the seed. One fault per function (a file's top-level code counts as one function) comes before any second one, and within that, one function per file before any second one; ties go by hash. An id is the position in this order.
+
+**Verdict:** the clean suite runs 3 times first, and files failing in any of them (`flakyFiles`) are ignored. A bug is `caught` when a test file fails, then fails again in a rerun of only the failing files with the bug still in place. `failed` lists the files that failed both times, `unrepeated` the rest. `timeout` is a run stopped after 10 times the slowest clean run (at least 300 s). `invalid` is a fault that does not parse or leaves no test report.
+
+`data/<repo>.bugs.jsonl` has one row per tried bug. `file` and `failed` are relative to the repo root, `start` and `end` are character offsets into the unchanged file, and `elapsedSec` includes the rerun. `data/bugs.json` has the counts, clean runs, versions and machine for each repo.
+
+The built `lib/vite` of msw is not rebuilt for a bug, so tests that only reach `src/vite/` through the build cannot catch one.
