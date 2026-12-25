@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSy
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
 import { compare, executed, sha, stripSourceMap, summarize, version } from './source.js'
 
-const FORMAT = 1
+const FORMAT = 2
 const SETUP = join(import.meta.dirname, 'setup.js')
 const SCRIPT = /\.[cm]?[jt]sx?$/
 
@@ -81,14 +81,17 @@ export class Evidence {
 
   // what differs in `file` since `recorded`, transformed the way the test file executed it
   async change(spec, environment, file, recorded) {
-    if (hashFile(file) === recorded.hash) return { changed: [] }
+    // same bytes can still compile differently (`import.meta.glob`, resolution), so compare those too
+    if (hashFile(file) === recorded.hash && !recorded.version) return { changed: [] }
     if (!SCRIPT.test(file)) return { fallback: 'not a JavaScript or TypeScript file' }
     if (!recorded.version) return { fallback: 'no recording of its functions' }
     try {
       const { code } = await spec.project.vite.environments[environment].transformRequest(file)
-      return compare(this.versions[recorded.version], version(summarize(stripSourceMap(code))))
+      const result = compare(this.versions[recorded.version], version(summarize(stripSourceMap(code))))
+      // what ran that early is not in the recording
+      return recorded.early && result.changed?.length ? { fallback: 'it can run before recording starts' } : result
     } catch {
-      return { fallback: 'deleted or cannot be parsed' }
+      return { fallback: hashFile(file) === 'missing' ? 'file deleted' : 'cannot be parsed' }
     }
   }
 
@@ -109,24 +112,35 @@ export class Evidence {
     if ([...related].some((file) => triggers.some((glob) => matchesGlob(file, glob)))) return keep('forceRerunTriggers')
 
     let reason = dependencies.some((file) => related.has(file)) ? null : 'selected for a reason unknown to vitest-narrow'
+    const missed = []
+    let recompiled
     for (const file of new Set([...dependencies, ...Object.keys(recording.deps)])) {
       const recorded = recording.deps[file]
+      const path = relative(this.vitest.config.root, file)
       if (!recorded) {
-        reason ??= `${file} is not in the recording`
-      } else if (file === spec.moduleId) {
-        if (hashFile(file) !== recorded.hash) reason ??= 'test file changed'
-      } else if (!(file in recording.globals)) {
+        reason ??= `${path} is not in the recording`
+      } else if (file === spec.moduleId && hashFile(file) !== recorded.hash) {
+        reason ??= 'test file changed'
+      } else {
         const { changed, fallback } = await this.change(spec, recording.environment, file, recorded)
-        if (fallback) {
+        if (fallback && hashFile(file) === recorded.hash) {
+          // an edit elsewhere did this, so that edit is the better reason if there is one
+          if (file !== spec.moduleId) fallbacks.push(file)
+          recompiled ??= `${path}: compiles differently, ${fallback}`
+        } else if (fallback) {
           fallbacks.push(file)
-          reason ??= `${file}: ${fallback}`
+          reason ??= `${path}: ${fallback}`
         } else {
           const hit = changed.find((name) => recorded.ran.includes(name))
-          if (hit) reason ??= `executed ${hit} in ${file}`
+          if (hit) reason ??= `executed ${hit} in ${path}`
+          else if (changed.length) missed.push(`did not execute ${changed.join(', ')} in ${path}`)
+          else if (hashFile(file) !== recorded.hash) missed.push(`only types, comments or formatting changed in ${path}`)
+          else if (related.has(file)) missed.push(`contents of ${path} unchanged`)
         }
       }
     }
-    return reason ? keep(reason) : { keep: false, reason: 'executed no changed function', fallbacks }
+    reason ??= recompiled
+    return reason ? keep(reason) : { keep: false, reason: missed.join('; '), fallbacks }
   }
 
   /** Replace the recordings of the test files that ran with what the workers reported in `dir`. */
@@ -154,6 +168,7 @@ export class Evidence {
         const scripts = report.scripts.filter((s) => s.path.split('?')[0] === file)
         const recorded = { hash: hashFile(file, startTime), version: null, ran: [] }
         deps[file] = recorded
+        if (report.early === true || report.early.includes(file)) recorded.early = true
         if (!recorded.hash || !scripts.length || !SCRIPT.test(file)) continue
         const id = `${spec.project.name}\0${environment}\0${file}`
         try {

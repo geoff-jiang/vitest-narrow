@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { createVitest } from 'vitest/node'
 import { Evidence, inject, unsupported } from './src/evidence.js'
 
-if (process.argv.length > 2) {
-  console.error('vitest-narrow takes no arguments. Run it from the project root.')
+const args = process.argv.slice(2)
+if (args.some((arg) => arg !== '--explain')) {
+  console.error('vitest-narrow takes only --explain. Run it from the project root.')
   process.exit(1)
 }
 
@@ -36,9 +37,13 @@ try {
   await vitest.cache._dependencies.read()
   const run = []
   const fallbacks = new Set()
+  const reasons = []
   for (const spec of baseline) {
     const decision = await evidence.decide(spec)
     if (decision.keep) run.push(spec)
+    const project = vitest.projects.length > 1 ? ` [${spec.project.name}]` : ''
+    const file = relative(vitest.config.root, spec.moduleId)
+    reasons.push(`${decision.keep ? 'kept   ' : 'removed'} ${file}${project}: ${decision.reason}`)
     decision.fallbacks.forEach((file) => fallbacks.add(file))
   }
   // the run must transform what is on disk then, not what was compared just now
@@ -48,6 +53,7 @@ try {
   console.log(
     `vitest-narrow: ${files(run.length)} run, ${baseline.length - run.length} removed, ${fallbacks.size} source file${fallbacks.size === 1 ? '' : 's'} fell back`,
   )
+  if (args.length) reasons.sort().forEach((line) => console.log(line))
 
   if (run.length) {
     await vitest.runTestSpecifications(run, true)

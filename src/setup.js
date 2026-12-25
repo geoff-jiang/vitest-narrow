@@ -8,6 +8,12 @@ const { randomUUID } = process.getBuiltinModule('node:crypto')
 const { fileURLToPath } = process.getBuiltinModule('node:url')
 
 const dir = process.env.VITEST_NARROW_DIR
+// Source evaluated before recording starts (snapshot serializers, custom runners) can have run unseen.
+// A custom environment loads its source out of sight altogether, so then everything counts.
+const worker = globalThis.__vitest_worker__
+const builtin = ['node', 'jsdom', 'happy-dom', 'edge-runtime'].includes(worker.ctx.environment.name)
+const early = !builtin || [...worker.evaluatedModules.idToModuleMap.values()].map((m) => m.file)
+
 const session = new Session()
 session.connect()
 await session.post('Profiler.enable')
@@ -28,6 +34,6 @@ aroundAll(async (runFile) => {
     scripts.push({ path, source: scriptSource, ran })
   }
   session.disconnect()
-  const { filepath, config } = globalThis.__vitest_worker__
-  writeFileSync(`${dir}/${randomUUID()}.json`, JSON.stringify({ file: filepath, project: config.name ?? '', scripts }))
+  const { filepath, config } = worker
+  writeFileSync(`${dir}/${randomUUID()}.json`, JSON.stringify({ file: filepath, project: config.name ?? '', early, scripts }))
 })
