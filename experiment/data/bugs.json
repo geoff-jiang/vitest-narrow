@@ -1,0 +1,54 @@
+{
+  "hono": {
+    "commit": "4e045df87f25992af6ec0be559f1e372ca10a382",
+    "seed": "vitest-narrow-bugs-1",
+    "ruleVersion": 1,
+    "sites": 6160,
+    "timeoutSec": 300,
+    "cleanRuns": [
+      {
+        "elapsedSec": 16.400069625000004,
+        "filesFailed": [],
+        "testsPassed": 5746,
+        "testsFailed": 0,
+        "loadBefore": 26.673828125,
+        "loadAfter": 24.720703125
+      },
+      {
+        "elapsedSec": 21.749196707999996,
+        "filesFailed": [],
+        "testsPassed": 5746,
+        "testsFailed": 0,
+        "loadBefore": 24.720703125,
+        "loadAfter": 26.6728515625
+      },
+      {
+        "elapsedSec": 16.808467374999992,
+        "filesFailed": [],
+        "testsPassed": 5746,
+        "testsFailed": 0,
+        "loadBefore": 26.6728515625,
+        "loadAfter": 26.78564453125
+      }
+    ],
+    "flakyFiles": [],
+    "tried": 110,
+    "caught": 100,
+    "notCaught": 10,
+    "timeout": 0,
+    "invalid": 0,
+    "versions": {
+      "tool": "e3257ae",
+      "node": "26.15.1",
+      "vitest": "5.1.2",
+      "packageManager": "pnpm@12.6.0"
+    },
+    "machine": {
+      "platform": "darwin",
+      "release": "27.2.0",
+      "cpu": "Apple M2",
+      "cores": 8,
+      "memoryGb": 16
+    }
+  }
+}
