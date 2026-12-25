@@ -111,52 +111,49 @@
     "timeoutSec": 300,
     "cleanRuns": [
       {
-        "elapsedSec": 23.038721459000005,
-        "filesFailed": [
-          "test/protocols/http/response/body/body-stream.test.ts"
-        ],
-        "testsPassed": 489,
-        "testsFailed": 1,
-        "loadBefore": 31.6669921875,
-        "loadAfter": 39.34716796875
-      },
-      {
-        "elapsedSec": 16.842360499999995,
+        "elapsedSec": 19.880984893,
         "filesFailed": [],
         "testsPassed": 490,
         "testsFailed": 0,
-        "loadBefore": 39.34716796875,
-        "loadAfter": 41.98486328125
+        "loadBefore": 12.51,
+        "loadAfter": 11.9
       },
       {
-        "elapsedSec": 15.225868125000009,
+        "elapsedSec": 19.748470160999997,
         "filesFailed": [],
         "testsPassed": 490,
         "testsFailed": 0,
-        "loadBefore": 41.98486328125,
-        "loadAfter": 46.14306640625
+        "loadBefore": 11.9,
+        "loadAfter": 13.26
+      },
+      {
+        "elapsedSec": 19.725145598000005,
+        "filesFailed": [],
+        "testsPassed": 490,
+        "testsFailed": 0,
+        "loadBefore": 13.26,
+        "loadAfter": 12.88
       }
     ],
-    "flakyFiles": [
-      "test/protocols/http/response/body/body-stream.test.ts"
-    ],
-    "tried": 9,
-    "caught": 4,
-    "notCaught": 5,
-    "timeout": 0,
+    "flakyFiles": [],
+    "tried": 219,
+    "caught": 100,
+    "notCaught": 116,
+    "timeout": 3,
     "invalid": 0,
     "versions": {
-      "tool": "4f041c8",
-      "node": "26.15.1",
+      "tool": "6c56411",
+      "node": "24.24.0",
       "vitest": "5.1.2",
       "packageManager": "pnpm@11.27.1"
     },
     "machine": {
-      "platform": "darwin",
-      "release": "27.2.0",
-      "cpu": "Apple M2",
-      "cores": 8,
-      "memoryGb": 16
+      "platform": "linux",
+      "release": "6.8.0-139-generic",
+      "cpu": "AMD EPYC 9254 24-Core Processor",
+      "cores": 4,
+      "hostCores": 48,
+      "memoryGb": 8
     }
   }
 }
