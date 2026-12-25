@@ -1,10 +1,11 @@
 // Injected first into every test file: reports which functions the file executed.
 import { aroundAll } from 'vitest'
+import { stripSourceMap } from './strip.js'
 
 // builtins are taken this way so that a test's vi.mock or fake timers cannot replace them
 const { Session } = process.getBuiltinModule('node:inspector/promises')
-const { writeFileSync } = process.getBuiltinModule('node:fs')
-const { randomUUID } = process.getBuiltinModule('node:crypto')
+const { readFileSync, writeFileSync } = process.getBuiltinModule('node:fs')
+const { createHash, randomUUID } = process.getBuiltinModule('node:crypto')
 const { fileURLToPath } = process.getBuiltinModule('node:url')
 
 const dir = process.env.VITEST_NARROW_DIR
@@ -19,19 +20,49 @@ session.connect()
 await session.post('Profiler.enable')
 await session.post('Profiler.startPreciseCoverage', { callCount: false, detailed: false })
 
+// what Vitest's evaluator puts after a module's code
+const SUFFIX = '\n}}'
+
+// how much Vitest put in front of a module's code to evaluate it, or undefined for one that Node loaded as it is
+const startOf = (path) => worker.moduleExecutionInfo?.get(path)?.startOffset
+
+// The code of `path` and where it starts in the script of `length` characters that V8 has, or null if that is unclear.
+function codeOf(path, length) {
+  const start = startOf(path)
+  let code
+  if (start === undefined) {
+    try {
+      code = readFileSync(path, 'utf8')
+    } catch {}
+    return code?.length === length ? { code, start: 0 } : null
+  }
+  const modules = worker.evaluatedModules.idToModuleMap
+  code = (modules.get(path) ?? modules.get(`mock:${path}`))?.meta?.code
+  return code !== undefined && start + code.length + SUFFIX.length === length ? { code, start } : null
+}
+
 // aroundAll, registered first, is outside every beforeAll, afterAll and file fixture of the test file
 // shortcut: cleanup of worker-scoped fixtures runs later and is not recorded, hook the runner if that bites
 aroundAll(async (runFile) => {
   await runFile()
   const { result } = await session.post('Profiler.takePreciseCoverage')
-  await session.post('Debugger.enable')
+  let debugging
   const scripts = []
   for (const { scriptId, url, functions } of result) {
     const path = url.startsWith('file:') ? fileURLToPath(url) : url
     if (!/^(\/|[a-z]:)/i.test(path) || path.includes('node_modules')) continue
-    const { scriptSource } = await session.post('Debugger.getScriptSource', { scriptId })
-    const ran = functions.map((f) => f.ranges[0]).filter((r) => r.count > 0).map((r) => [r.startOffset, r.endOffset])
-    scripts.push({ path, source: scriptSource, ran })
+    const length = Math.max(...functions.map((f) => f.ranges[0].endOffset))
+    let found = codeOf(path, length)
+    if (!found) {
+      // `vi.resetModules` drops the code. Asking V8 for it is exact but slow: it first hashes every loaded script.
+      debugging ??= session.post('Debugger.enable')
+      await debugging
+      const { scriptSource } = await session.post('Debugger.getScriptSource', { scriptId })
+      const start = startOf(path)
+      found = start === undefined ? { code: scriptSource, start: 0 } : { code: scriptSource.slice(start, -SUFFIX.length), start }
+    }
+    const ran = functions.map((f) => f.ranges[0]).filter((r) => r.count > 0).map((r) => [r.startOffset - found.start, r.endOffset - found.start])
+    scripts.push({ path, hash: createHash('sha1').update(stripSourceMap(found.code)).digest('base64'), ran })
   }
   session.disconnect()
   const { filepath, config } = worker

@@ -11,7 +11,7 @@ function writeIfChanged(file, content) {
 
 // A copy, not a link: the tool must load the clone's Vitest, as it does when a user installs it.
 export function installTool(pkg) {
-  for (const file of ['package.json', 'bin.js', 'src/evidence.js', 'src/setup.js', 'src/source.js']) {
+  for (const file of ['package.json', 'bin.js', 'src/evidence.js', 'src/setup.js', 'src/source.js', 'src/strip.js']) {
     const target = join(pkg, 'node_modules/vitest-narrow', file)
     mkdirSync(dirname(target), { recursive: true })
     cpSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), target)

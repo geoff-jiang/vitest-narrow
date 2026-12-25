@@ -2,9 +2,9 @@
 import { createHash } from 'node:crypto'
 import { parseAst } from 'vitest/node'
 
-export const sha = (data) => createHash('sha1').update(data).digest('base64')
+export { stripSourceMap } from './strip.js'
 
-export const stripSourceMap = (code) => code.replace(/^\/\/[#@] source(Mapping)?URL=.*$/gm, '').trimEnd()
+export const sha = (data) => createHash('sha1').update(data).digest('base64')
 
 const positions = new Set(['start', 'end', 'loc', 'range'])
 const serialize = (node, blanked) =>

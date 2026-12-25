@@ -5,6 +5,8 @@ import { compare, executed, sha, stripSourceMap, summarize, version } from './so
 
 const FORMAT = 3
 const SETUP = join(import.meta.dirname, 'setup.js')
+// what this tool adds to every test file
+const OWN = [SETUP, join(import.meta.dirname, 'strip.js')]
 const SCRIPT = /\.[cm]?[jt]sx?$/
 // files that change how a module resolves, installs or transforms without being loaded by a test
 const MANIFEST = /^(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(lock|workspace)\.yaml|bun\.lockb?|deno\.lock|[jt]sconfig.*\.json|\.pnp\.cjs)$/
@@ -102,7 +104,7 @@ export class Evidence {
   dependencies(spec) {
     const cache = this.vitest.cache._dependencies.get(spec.project)
     const record = cache?.files.get(relative(this.vitest.config.root, spec.moduleId))
-    return record?.deps.map((i) => cache.modules[i]).filter((file) => file !== SETUP)
+    return record?.deps.map((i) => cache.modules[i]).filter((file) => !OWN.includes(file))
   }
 
   // files whose change discards a project's recordings
@@ -117,7 +119,7 @@ export class Evidence {
       ...[project.config.globalSetup].flat(),
       ...(cache?.globalSetup?.deps.map((i) => cache.modules[i]) ?? []),
       ...project.config.setupFiles,
-    ].filter((file) => file !== SETUP)
+    ].filter((file) => !OWN.includes(file))
   }
 
   manifestsFor(project, dependencies) {
@@ -256,6 +258,14 @@ export class Evidence {
       reports.set(`${report.project}\0${relative(this.vitest.config.root, report.file)}`, report)
     }
     const summaries = new Map()
+    // most test files share their modules, and what ran is what was on disk when the run started
+    const hashes = new Map()
+    const once = (hash) => (file) => {
+      const id = `${hash.name}\0${file}`
+      if (!hashes.has(id)) hashes.set(id, hash(file, startTime))
+      return hashes.get(id)
+    }
+    const hashOf = once(hashFile)
     // an error outside any test leaves the module "passed"
     const errors = this.vitest.state.getUnhandledErrors()
     this.listed.clear()
@@ -276,7 +286,7 @@ export class Evidence {
       const deps = {}
       for (const file of dependencies) {
         const scripts = report.scripts.filter((s) => s.path.split('?')[0] === file)
-        const recorded = { hash: hashFile(file, startTime), version: null, ran: [] }
+        const recorded = { hash: hashOf(file), version: null, ran: [] }
         deps[file] = recorded
         if (report.early === true || report.early.includes(file)) recorded.early = true
         if (!recorded.hash || !scripts.length || !SCRIPT.test(file)) continue
@@ -284,34 +294,26 @@ export class Evidence {
         try {
           if (!summaries.has(id)) {
             const { code } = await spec.project.vite.environments[environment].transformRequest(file)
-            const stripped = stripSourceMap(code)
-            summaries.set(id, summarize(stripped))
+            const summary = summarize(stripSourceMap(code))
+            const stored = version(summary)
+            summaries.set(id, { summary, stored, version: sha(JSON.stringify(stored)) })
           }
         } catch {
           continue
         }
-        const summary = summaries.get(id)
-        const ran = new Set()
-        const matched = scripts.every(({ path, source, ran: ranges }) => {
-          // the executed source is the transformed code inside Vitest's wrapper
-          const offset = source.indexOf(summary.code)
-          if (offset < 0 || path !== file) return false
-          const inside = ranges.map(([start, end]) => [start - offset, end - offset])
-          executed(summary.functions, inside).forEach((name) => ran.add(name))
-          return true
-        })
-        if (!matched) continue
-        const stored = version(summary)
-        recorded.version = sha(JSON.stringify(stored))
-        recorded.ran = [...ran]
+        const { summary, stored, version: storedId } = summaries.get(id)
+        // anything else ran than what the file compiles to now
+        if (scripts.some(({ path, hash }) => path !== file || hash !== stored.code)) continue
+        recorded.version = storedId
+        recorded.ran = [...new Set(scripts.flatMap(({ ran }) => executed(summary.functions, ran)))]
         this.versions[recorded.version] = stored
       }
       this.tests[key] = {
         vitest: this.vitest.version,
         node: process.version,
         environment,
-        globals: Object.fromEntries(this.globalFiles(spec.project).map((file) => [file, hashFile(file, startTime)])),
-        manifests: Object.fromEntries([...this.manifestsFor(spec.project, dependencies)].map((file) => [file, hashManifest(file, startTime)])),
+        globals: Object.fromEntries(this.globalFiles(spec.project).map((file) => [file, hashOf(file)])),
+        manifests: Object.fromEntries([...this.manifestsFor(spec.project, dependencies)].map((file) => [file, once(hashManifest)(file)])),
         deps,
       }
     }

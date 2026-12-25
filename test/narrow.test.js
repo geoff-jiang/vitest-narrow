@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { math, project, spec, summary } from './helper.js'
+import { MATH, math, project, spec, summary } from './helper.js'
 
 test('the first run runs everything, and an unchanged project runs nothing', () => {
   const p = math()
@@ -235,6 +235,31 @@ test('t', () => { a[inject('which')]() })
   const result = p.run()
   assert.deepEqual(result.ran, ['g'], result.out)
   assert.equal(result.summary, summary(1, 1, 0))
+})
+
+test('code that ran before vi.resetModules, or outside Vitest, is recorded', () => {
+  const p = project({
+    'src/math.js': MATH,
+    'src/plain.cjs': 'function half(a) {\n  return a / 2\n}\nfunction twice(a) {\n  return a * 2\n}\nmodule.exports = { half, twice }\n',
+    // the module is gone by the end of the file, and nothing loads it again
+    'reset.test.js': spec('reset', "import { add } from './src/math.js'", 'expect(add(2, 3)).toBe(5); vi.resetModules()'),
+    // two copies of the module run, a different function in each
+    'again.test.js': spec(
+      'again',
+      "import { add } from './src/math.js'",
+      "add(2, 3); vi.resetModules(); expect((await import('./src/math.js')).mul(2, 3)).toBe(6)",
+    ),
+    'plain.test.js': spec('plain', "import plain from './src/plain.cjs'", 'expect(plain.half(4)).toBe(2)'),
+  })
+  assert.deepEqual(p.run().ran, ['again', 'plain', 'reset'])
+  p.edit('src/math.js', 'a + b', 'b + a')
+  let result = p.run('--explain')
+  assert.deepEqual(result.ran, ['again', 'reset'], result.out)
+  assert.match(result.out, /reset\.test\.js: executed add in/)
+  p.edit('src/math.js', 'a * b', 'b * a')
+  assert.deepEqual(p.run().ran, ['again'])
+  p.edit('src/plain.cjs', 'a / 2', 'a * 0.5')
+  assert.deepEqual(p.run().ran, ['plain'])
 })
 
 test('worker threads and VM pools record too', () => {
