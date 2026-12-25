@@ -1,0 +1,4 @@
+{
+  "full": ["vitest", "run"],
+  "recorded": ["vitest", "run", "--since-last-run"]
+}

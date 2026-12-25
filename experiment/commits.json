@@ -1,0 +1,275 @@
+{
+  "hono": {
+    "head": "4e045df87f25992af6ec0be559f1e372ca10a382",
+    "start": "c52252a2c96cda4c356b3efb3c53f777cf1dbe1b",
+    "commits": [
+      {
+        "sha": "ba95de9782082d682ae88a52ab1b911ff2d8a7e8",
+        "date": "2026-12-19T13:43:28+09:00",
+        "subject": "fix(proxy): drop Expect and Connection from the final request headers (#5767)"
+      },
+      {
+        "sha": "e85c476c9122ce509be4d42e0f0500d45df02597",
+        "date": "2026-12-19T13:46:21+09:00",
+        "subject": "fix(pattern-router): keep an empty segment of a route (#5766)"
+      },
+      {
+        "sha": "d21b2d8711dc2f88e45d86bf0fdbc0d910288965",
+        "date": "2026-12-20T16:46:44+09:00",
+        "subject": "fix(types): export ParsedJSONValue (#5781)"
+      },
+      {
+        "sha": "41f41e45da70d4557a3f1097f1b31f2c2ee17ec8",
+        "date": "2026-12-21T15:45:38+09:00",
+        "subject": "perf(jsx/dom): skip the offset scans that cannot match when applying children (#5788)"
+      },
+      {
+        "sha": "990fd654bdb09d7b5928a9102bf67f7facebdbe8",
+        "date": "2026-12-22T17:58:04+09:00",
+        "subject": "fix(cookie): accept only the canonical base64 signature in signed cookies (#5796)"
+      },
+      {
+        "sha": "7b23ea055eae567d6bbf1069c0e367c67aff86fa",
+        "date": "2026-12-22T17:58:50+09:00",
+        "subject": "fix(method-override): do not override HEAD and OPTIONS requests (#5797)"
+      },
+      {
+        "sha": "81909bed19701b06a14bd631433ad7ef7d392944",
+        "date": "2026-12-22T17:59:50+09:00",
+        "subject": "fix(ssg): do not write through a file symlink that points outside the output directory (#5798)"
+      },
+      {
+        "sha": "aeb5e626edf458862f2eb9f18d6154406e5c5ca6",
+        "date": "2026-12-22T18:03:36+09:00",
+        "subject": "fix(jsx): escape scriptNonce in Suspense and ErrorBoundary scripts (#5795)"
+      },
+      {
+        "sha": "4da11eedbeb36d1609a72edbf7067c761da660e1",
+        "date": "2026-12-22T18:04:55+09:00",
+        "subject": "Merge commit from fork"
+      },
+      {
+        "sha": "6a158d4844f42e14c3fce2e6aff4ea10f0de4cf7",
+        "date": "2026-12-22T18:07:03+09:00",
+        "subject": "Merge commit from fork"
+      },
+      {
+        "sha": "48d6c2e76fcd9e7905d146f5bb798790b8520391",
+        "date": "2026-12-22T18:07:30+09:00",
+        "subject": "Merge commit from fork"
+      },
+      {
+        "sha": "c025533af04e8b6adcc288ef752bd71dfdb22760",
+        "date": "2026-12-24T21:28:17+09:00",
+        "subject": "fix(client): keep the status when an error response has invalid JSON (#5809)"
+      },
+      {
+        "sha": "7ae0ef752f46884059803bdb0bd013158f37668c",
+        "date": "2026-12-24T21:30:25+09:00",
+        "subject": "fix(jsx): await async children rendered after use() resolves (#5790)"
+      },
+      {
+        "sha": "03dd799ff67bda62d6339c1733a00af562ca0bb6",
+        "date": "2026-12-24T21:45:54+09:00",
+        "subject": "fix(jsx/dom): update the next node of skipped components after a reorder (#5801)"
+      },
+      {
+        "sha": "caa9271f1c0ac06aa02517bb7ddc7bfc51e57a52",
+        "date": "2026-12-24T21:46:30+09:00",
+        "subject": "fix(proxy): keep the body readable after a garbage collection (#5804)"
+      },
+      {
+        "sha": "ac84656ccbf603b2adf73c1ac708dea9e715541a",
+        "date": "2026-12-24T21:48:07+09:00",
+        "subject": "fix(define-handler): type a callable Standard Schema by its output (#5807)"
+      },
+      {
+        "sha": "4e045df87f25992af6ec0be559f1e372ca10a382",
+        "date": "2026-12-24T21:55:25+09:00",
+        "subject": "revert: \"fix(proxy): keep the body readable after a garbage collection\" (#5811)"
+      }
+    ]
+  },
+  "query": {
+    "head": "40991b1632e48d50b43c0016fdf4253bd78bc62e",
+    "start": "3f5f87af342b2843e641e1805e9da4d56850240e",
+    "commits": [
+      {
+        "sha": "d68780535edd1f4837e66ee42260889b762dfab1",
+        "date": "2026-11-17T11:53:43+01:00",
+        "subject": "feat(angular): angular stable release (#12534)"
+      },
+      {
+        "sha": "be6dce24d81ca9428e3543fea86a5c49b02a9f5f",
+        "date": "2026-11-18T10:56:02Z",
+        "subject": "chore(deps): oxlint 1.94.0, oxfmt 0.79.0, oxlint-tsgolint 7.0.2007 (#12615)"
+      },
+      {
+        "sha": "0cf8f49e8f9cf24a8c6a7f17efb7cf4d91ea8f01",
+        "date": "2026-11-19T14:36:14+01:00",
+        "subject": "fix(query-core): require getNextPageParam for infinite query client methods (#12636)"
+      },
+      {
+        "sha": "6b849cff275dfa1a39d9fd56a47804fbcacdadd0",
+        "date": "2026-11-20T22:45:53+01:00",
+        "subject": "fix(query-core): keep a placeholder that select maps to undefined (#12575)"
+      },
+      {
+        "sha": "a1e24973a8d4e540b7f6f48bc9b33131cbe6dc77",
+        "date": "2026-11-21T17:48:01+01:00",
+        "subject": "fix(query-core): prevent render loops from optimistic query results (#12649)"
+      },
+      {
+        "sha": "3e36f30e00530f9dffead1d6fe75c3c49fc9217c",
+        "date": "2026-11-22T19:25:50+01:00",
+        "subject": "refactor(query-core): share array helper for infinite queries (#12677)"
+      },
+      {
+        "sha": "78432497d348ca7977c6700a5b0339591bbf8bfe",
+        "date": "2026-11-22T20:07:18+01:00",
+        "subject": "fix(query-core/queriesObserver): pass query hashes when combining in … (#12633)"
+      },
+      {
+        "sha": "0538c98330f0a78c2d01d7fbc009275aa7215a47",
+        "date": "2026-11-22T20:31:12+01:00",
+        "subject": "fix(query-core): release queries replaced by QueriesObserver.setQueries (#12658)"
+      },
+      {
+        "sha": "08de6c5a88234dc37cd06362e4e23feca3930428",
+        "date": "2026-11-22T21:02:52+01:00",
+        "subject": "fix(query-core): prevent array matching plain object in partialMatchKey (#12651)"
+      },
+      {
+        "sha": "89bb0820d8cf4b0ffd4819af6534c8c4057607db",
+        "date": "2026-11-23T12:52:43+01:00",
+        "subject": "fix(query-core): clear GC timers for removed cache entries (#12683)"
+      },
+      {
+        "sha": "bee5eb04c355f623b8b66986cf4eace737567249",
+        "date": "2026-11-26T12:56:02+01:00",
+        "subject": "fix(query-core/queriesObserver): notify listeners when a query with 'throwOnError' fails even if the combined result does not change (#12598)"
+      },
+      {
+        "sha": "e7916a9e2eb695531fe3aa7bc9983e3bc734889a",
+        "date": "2026-11-28T06:01:42+09:00",
+        "subject": "chore(*): replace the 'eslint-plugin-react-hooks' JS plugin with Oxlint's native 'react' rules in the react package oxlint configs (#12707)"
+      },
+      {
+        "sha": "331f45a2dedc8d9ba3661e86bacf86cf518facee",
+        "date": "2026-12-04T16:24:00+01:00",
+        "subject": "fix(query-core): skip observerOptionsUpdated on MutationObserver construction (#12743)"
+      },
+      {
+        "sha": "c7a77c62393d1287326cf2302443094d02805453",
+        "date": "2026-12-05T12:02:48+01:00",
+        "subject": "perf: Coalesce cache snapshot reads (#12757)"
+      },
+      {
+        "sha": "196186315e6df976e4e4b532b9598372faab8f09",
+        "date": "2026-12-06T11:10:10+01:00",
+        "subject": "fix(query-core): accept object literals for nullable query data (#12778)"
+      },
+      {
+        "sha": "ff9d9f96dd6b5ea2605d26b087a55d602823f003",
+        "date": "2026-12-08T09:24:54+01:00",
+        "subject": "fix(query-core): schedule snapshot notifications with notifyManager (v5 backport of #12782) (#12787)"
+      },
+      {
+        "sha": "cd5a8ff455e4e01c85eca127f047072a5ed5fb2e",
+        "date": "2026-12-18T17:26:02+01:00",
+        "subject": "fix(react-query, preact-query): infer pageParams in infinite query results (#12843)"
+      }
+    ]
+  },
+  "msw": {
+    "head": "e78b1ea0ae9bd9470b8ab859b5d50158fececb7b",
+    "start": "db818ee6c943bcfad18f6ecff2bb0dc210c457ca",
+    "commits": [
+      {
+        "sha": "7fae0cc0954b20c739ae8e95a24eefc8a78710e8",
+        "date": "2026-07-07T21:23:58+02:00",
+        "subject": "feat(sse): invoke `finalize` on response stream end (#2741)"
+      },
+      {
+        "sha": "2bb43428b79ac06f94bb8ea8aeacd6102fe31f56",
+        "date": "2026-09-28T17:26:08+02:00",
+        "subject": "feat!: v3.0.0 (#2692)"
+      },
+      {
+        "sha": "7cad86a03b0ddb2efdec96ce8a49b0ed07d9f4dc",
+        "date": "2026-09-30T14:34:32+02:00",
+        "subject": "fix: treat `CONNECT` requests as the transport mechanism (#2796)"
+      },
+      {
+        "sha": "e73c381e3adc0848fcf9a7ef291b614b06a0d92b",
+        "date": "2026-10-02T23:03:55+02:00",
+        "subject": "fix(vite): support `virtual:msw` imports in vitest (#2802)"
+      },
+      {
+        "sha": "d1fe8e6e6e7eefce43746ee44802bc553731e951",
+        "date": "2026-10-09T12:07:10+02:00",
+        "subject": "fix: expose network context on `enable` in network sources (#2809)"
+      },
+      {
+        "sha": "3818a81c455a638eda1558558d8ae3cd17a34e55",
+        "date": "2026-10-09T12:48:39+02:00",
+        "subject": "fix(HandlersController): dispose of reset handlers (#2810)"
+      },
+      {
+        "sha": "ebffbd4c7f5be0d4db625ed10812d58f82ed92d7",
+        "date": "2026-11-05T13:01:23+01:00",
+        "subject": "fix(isCommonAssetRequest): add `ico` to common assets (#2829)"
+      },
+      {
+        "sha": "6dd13026f08c1c85a9eb4fdbb3b5c59d0f2c079e",
+        "date": "2026-11-05T13:59:35+01:00",
+        "subject": "fix(worker): prevent the worker from going idle (#2830)"
+      },
+      {
+        "sha": "8719ce23df5acf6c84108329bcad136205cb05d4",
+        "date": "2026-11-10T12:38:21+01:00",
+        "subject": "fix: add `handler` to the \"request:match\" event (#2834)"
+      },
+      {
+        "sha": "022df00e958a7e2f2c04d26da10438b844d727b3",
+        "date": "2026-11-14T14:16:47+01:00",
+        "subject": "fix: preserve optional path parameters and pipes in handler paths (#2838)"
+      },
+      {
+        "sha": "a800c3bf707ede81ce05782e972856faf796ab38",
+        "date": "2026-11-25T17:02:07+01:00",
+        "subject": "fix: reset generators on `.resetHandlers()` (#2841)"
+      },
+      {
+        "sha": "85be60753488365450920b0e780e707b6e3a6734",
+        "date": "2026-12-07T19:07:21+01:00",
+        "subject": "fix(worker): improve navigation and `_blank` links handling (#2847)"
+      },
+      {
+        "sha": "8f24054bbfe620b28cbc1f57cdbbf1b84bc255d0",
+        "date": "2026-12-14T13:22:35+01:00",
+        "subject": "fix(worker): subscribe to worker messages on enable (#2851)"
+      },
+      {
+        "sha": "e43d5e00bb4e5e47e79bf5b899f565128a872dfc",
+        "date": "2026-12-14T13:51:15+01:00",
+        "subject": "fix(worker): resolve navigations initiated by nested clients (#2852)"
+      },
+      {
+        "sha": "abc8e47049c033ce4db6f178bbb74a306c50ed05",
+        "date": "2026-12-18T15:17:22+01:00",
+        "subject": "fix(ws): remove clients on close to prevent memory leak (#2857)"
+      },
+      {
+        "sha": "222fcc691d9eb2d5f2b4bf21771308758fb59fda",
+        "date": "2026-12-20T20:41:09+01:00",
+        "subject": "fix(setupWorker): skip hard reload for pages outside of the worker scope (#2859)"
+      },
+      {
+        "sha": "892079b456741fce8ee74281732e13036fe34555",
+        "date": "2026-12-20T21:00:47+01:00",
+        "subject": "fix(setupWorker): handle worker update failures (#2860)"
+      }
+    ]
+  }
+}

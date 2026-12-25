@@ -1,0 +1,62 @@
+# Replay
+
+Replays real commits of hono, TanStack `react-query` and msw's Node suite, and records how long each Vitest mode takes at each one. Needs Linux, Node 22 or later, git and network access.
+
+```sh
+node experiment/replay.mjs hono              # or query, msw
+node experiment/replay.mjs hono --commits 3  # trial: the oldest 3 commits
+node --test experiment/check.mjs
+```
+
+The command clones the repo, installs it with Vitest 5.1.2, and requires the full suite to pass at the pinned head before it times anything. Then it replays. Running it again resumes where it stopped.
+
+Everything it creates goes in `experiment/.work/`, or in `$REPLAY_WORK`. Raw data is `results/<repo>.jsonl` there, one object per run. To start a repo over, delete both `<repo>/` and its results file.
+
+## Commits
+
+`commits.json` lists, for each repo, the 17 most recent non-merge commits at or before the pinned head that touch non-test source, oldest first. `start` is the parent of the oldest. `node experiment/commits.mjs` regenerates it.
+
+| Repo | Pinned head | Source |
+| --- | --- | --- |
+| hono | `4e045df` | `src/` |
+| query | `40991b1` | `packages/react-query/src/`, `packages/query-core/src/` |
+| msw | `e78b1ea` | `src/` |
+
+Source means `.js`, `.ts`, `.jsx`, `.tsx` and their `c` and `m` forms, excluding declaration files, test, spec, `test-d`, stories and bench files, and anything under `__tests__/`, `__mocks__/`, `test/`, `tests/` or `test-utils`. Commits in between are absorbed into the next step. A commit that cannot be installed or run stays in the list, and its row has an `error`.
+
+## Changes made to the repos
+
+All three run Vitest 5.1.2.
+
+- **hono:** an extra config, `vitest.replay.config.ts` (in `repos.mjs`).
+- **query:** `packages/react-query` only, with type checking and coverage off.
+- **msw:** `node` project only. **`test/support/alias.ts` is rewritten so tests import `src/` instead of the built `lib/` bundle.** As shipped, a source edit selects no tests. State this with any msw result. `lib/vite` is still built, because the Vitest config imports it.
+
+## Modes
+
+`modes.json` maps a mode name to a command. Add an entry to add a mode. The command runs in the package directory with `node_modules/.bin` on `PATH`, and gets the repo's arguments and Vitest's JSON reporter flags appended.
+
+Each mode has its own checkout, so its own Vitest cache and recordings. The order rotates at each commit. Add a mode before starting a replay: one added afterwards runs on its own, not alternating with the others.
+
+## Rows
+
+`kind` is one of:
+
+- `gate`: the full suite at the pinned head.
+- `seed`: a mode's untimed first run, which creates its recordings.
+- `unchanged`: the same tree with the overlay reapplied. A mode other than `full` must select nothing here except files that failed in the seed, or the replay stops.
+- `timed`: a measurement. `unseeded` marks one with no recordings from an earlier commit.
+
+A row with an `error` counts as done. Delete its line to try that commit again. A full suite that fails at the pinned head is not remembered: run the command again.
+
+Elapsed and CPU times are in seconds. CPU time covers the run's child processes. `order` is the mode's position in that commit's rotation.
+
+## Limits
+
+- Installs, builds and checkouts are not timed.
+- msw's commits before 3.0 have a different layout and are recorded as failed.
+- msw's delay tests and hono's streaming compression test time out on a loaded machine, which can block the check at the pinned head.
+- A patched file that upstream changed, and that ends up with the same bytes, gets its old modification time back. Recorded mode compares modification times.
+- Vitest does not record `node_modules`, so recorded mode does not rerun tests after a dependency update alone.
+- Run Vitest from the repository root with `experiment/.work/` excluded, or it will find the clones' tests.
+- The machine is not checked for other load; `loadBefore` and `loadAfter` record it.
