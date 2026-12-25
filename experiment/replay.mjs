@@ -276,6 +276,7 @@ async function main() {
         record(checkout, { kind: 'timed', commit: sha, mode, order: position, error: error.message })
       }
     }
+    const unchecked = []
     for (const { checkout, mode, command, position } of ready) {
       // An interrupted run may have updated the recordings without saving a row.
       const cache = join(checkout.pkg, 'node_modules/.vite')
@@ -287,9 +288,12 @@ async function main() {
       checkout.save({ running: sha })
       const unseeded = checkout.state.seeded ? {} : { unseeded: true }
       const result = await run(checkout, command, log('timed', sha, mode))
-      record(checkout, { kind: 'timed', commit: sha, mode, order: position, ...unseeded, ...result })
+      const row = record(checkout, { kind: 'timed', commit: sha, mode, order: position, ...unseeded, ...result })
+      if (unseeded.unseeded && !result.error && mode !== 'full') unchecked.push([checkout, mode, command, row])
       checkout.save({ running: null, ...(result.error ? {} : { seeded: true }) })
     }
+    // A mode whose seed could not run gets the check here, after the step's timed runs.
+    for (const args of unchecked) await checkUnchanged(...args)
   }
 }
 

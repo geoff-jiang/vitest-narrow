@@ -44,7 +44,7 @@ Each mode has its own checkout, so its own Vitest cache and recordings. The orde
 
 - `gate`: the full suite at the pinned head.
 - `seed`: a mode's untimed first run, which creates its recordings.
-- `unchanged`: the same tree with the overlay reapplied. A mode other than `full` must select nothing here except files that failed in the seed, or the replay stops.
+- `unchanged`: the same tree with the overlay reapplied, after the seed, or after the first `unseeded` run. A mode other than `full` must select nothing here except files that failed in the seed, or the replay stops.
 - `timed`: a measurement. `unseeded` marks one with no recordings from an earlier commit.
 
 A row with an `error` counts as done. Delete its line to try that commit again. A full suite that fails at the pinned head is not remembered: run the command again.
