@@ -297,6 +297,20 @@ test('changes that alter what an unchanged file means discard its recordings', (
   assert.deepEqual(result.ran, ['add'], result.out)
 })
 
+test('a version bump or a pnpm reinstall of the same packages keeps recordings', () => {
+  const p = project({ 'package.json': '{"type":"module","version":"1.0.0"}', 'src/math.js': MATH, 'other.test.js': spec('other', "import { mul } from './src/math.js'", 'expect(mul(2, 3)).toBe(6)') })
+  p.write('node_modules/.modules.yaml', 'prunedAt: 1\n')
+  p.write('node_modules/.pnpm/lock.yaml', 'packages: 1\n')
+  p.run()
+  p.write('package.json', '{"type":"module","version":"1.0.1"}')
+  p.write('node_modules/.modules.yaml', 'prunedAt: 2\n')
+  p.edit('src/math.js', 'return a\n', 'return a + 0\n')
+  assert.deepEqual(p.run().ran, [])
+  p.write('node_modules/.pnpm/lock.yaml', 'packages: 2\n')
+  p.edit('src/math.js', 'return a + 0\n', 'return a\n')
+  assert.deepEqual(p.run().ran, ['other'])
+})
+
 test('recordings from another Vitest or Node version are not used', () => {
   const p = math()
   p.run()

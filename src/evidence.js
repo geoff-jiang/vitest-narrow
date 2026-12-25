@@ -1,15 +1,15 @@
 // Recordings: what each test file executed and the source it ran against, and the decision they support.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
+import { basename, dirname, join, matchesGlob, relative, resolve } from 'node:path'
 import { compare, executed, sha, stripSourceMap, summarize, version } from './source.js'
 
-const FORMAT = 2
+const FORMAT = 3
 const SETUP = join(import.meta.dirname, 'setup.js')
 const SCRIPT = /\.[cm]?[jt]sx?$/
 // files that change how a module resolves, installs or transforms without being loaded by a test
 const MANIFEST = /^(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(lock|workspace)\.yaml|bun\.lockb?|deno\.lock|[jt]sconfig.*\.json|\.pnp\.cjs)$/
-// rewritten by installs that leave the lockfile alone
-const INSTALLED = ['.package-lock.json', '.yarn-integrity', '.modules.yaml']
+// what is installed, for installs that leave the lockfile alone
+const INSTALLED = ['.package-lock.json', '.yarn-integrity', '.pnpm/lock.yaml']
 
 // the manifests in the directories of `files` and every directory above them
 function manifests(files, listed) {
@@ -38,6 +38,18 @@ function hashFile(file, before = Infinity) {
     return statSync(file).mtimeMs > before ? null : sha(readFileSync(file))
   } catch {
     return 'missing'
+  }
+}
+
+// a release bumps `version`, which changes nothing for the tests
+function hashManifest(file, before) {
+  const hash = hashFile(file, before)
+  if (!hash || hash === 'missing' || basename(file) !== 'package.json') return hash
+  try {
+    const { version, ...rest } = JSON.parse(readFileSync(file, 'utf8'))
+    return sha(JSON.stringify(rest))
+  } catch {
+    return hash
   }
 }
 
@@ -113,15 +125,19 @@ export class Evidence {
   }
 
   trusted(spec, recording) {
-    const hash = (file) => {
-      if (!this.hashes.has(file)) this.hashes.set(file, hashFile(file))
-      return this.hashes.get(file)
+    const same = (recorded, files, hash) => {
+      const current = (file) => {
+        const id = `${hash.name}\0${file}`
+        if (!this.hashes.has(id)) this.hashes.set(id, hash(file))
+        return this.hashes.get(id)
+      }
+      return [...files].every((file) => file in recorded) && Object.entries(recorded).every(([file, value]) => current(file) === value)
     }
     return (
       recording.vitest === this.vitest.version &&
       recording.node === process.version &&
-      [...this.globalFiles(spec.project), ...this.manifestsFor(spec.project, Object.keys(recording.deps))].every((file) => file in recording.globals) &&
-      Object.entries(recording.globals).every(([file, recorded]) => hash(file) === recorded)
+      same(recording.globals, this.globalFiles(spec.project), hashFile) &&
+      same(recording.manifests, this.manifestsFor(spec.project, Object.keys(recording.deps)), hashManifest)
     )
   }
 
@@ -294,9 +310,8 @@ export class Evidence {
         vitest: this.vitest.version,
         node: process.version,
         environment,
-        globals: Object.fromEntries(
-          [...this.globalFiles(spec.project), ...this.manifestsFor(spec.project, dependencies)].map((file) => [file, hashFile(file, startTime)]),
-        ),
+        globals: Object.fromEntries(this.globalFiles(spec.project).map((file) => [file, hashFile(file, startTime)])),
+        manifests: Object.fromEntries([...this.manifestsFor(spec.project, dependencies)].map((file) => [file, hashManifest(file, startTime)])),
         deps,
       }
     }

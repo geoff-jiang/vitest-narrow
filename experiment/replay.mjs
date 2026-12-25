@@ -47,7 +47,12 @@ const packageManager = (root) => readJson(join(root, 'package.json')).packageMan
 function pnpm(root, args, log) {
   const fd = fs.openSync(log, 'a')
   try {
-    execFileSync('npx', ['-y', packageManager(root), ...args], { cwd: root, env: childEnv(), stdio: ['ignore', fd, fd] })
+    execFileSync('npx', ['-y', packageManager(root), ...args], {
+      cwd: root,
+      // without CI, pnpm asks before it replaces packages that another pnpm version installed
+      env: { ...childEnv(), CI: 'true' },
+      stdio: ['ignore', fd, fd],
+    })
   } catch {
     throw new Error(`pnpm ${args.join(' ')} failed, see ${log}`)
   } finally {

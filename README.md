@@ -60,7 +60,7 @@ A test file is also kept when:
 
 - it is new or was edited, or has no recording
 - it failed, or did not finish, the last time it ran: it runs on every run until it passes
-- configuration, setup files, `package.json`, a lockfile, `tsconfig*.json`, `.env` files, the Vitest version or the Node version differ from when it was recorded
+- configuration, setup files, `package.json` (apart from `version`), a lockfile, `tsconfig*.json`, `.env` files, the Vitest version or the Node version differ from when it was recorded
 
 Every test file runs when the recordings are missing or damaged.
 
