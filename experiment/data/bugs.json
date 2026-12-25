@@ -102,5 +102,61 @@
       "cores": 8,
       "memoryGb": 16
     }
+  },
+  "msw": {
+    "commit": "e78b1ea0ae9bd9470b8ab859b5d50158fececb7b",
+    "seed": "vitest-narrow-bugs-1",
+    "ruleVersion": 1,
+    "sites": 1890,
+    "timeoutSec": 300,
+    "cleanRuns": [
+      {
+        "elapsedSec": 23.038721459000005,
+        "filesFailed": [
+          "test/protocols/http/response/body/body-stream.test.ts"
+        ],
+        "testsPassed": 489,
+        "testsFailed": 1,
+        "loadBefore": 31.6669921875,
+        "loadAfter": 39.34716796875
+      },
+      {
+        "elapsedSec": 16.842360499999995,
+        "filesFailed": [],
+        "testsPassed": 490,
+        "testsFailed": 0,
+        "loadBefore": 39.34716796875,
+        "loadAfter": 41.98486328125
+      },
+      {
+        "elapsedSec": 15.225868125000009,
+        "filesFailed": [],
+        "testsPassed": 490,
+        "testsFailed": 0,
+        "loadBefore": 41.98486328125,
+        "loadAfter": 46.14306640625
+      }
+    ],
+    "flakyFiles": [
+      "test/protocols/http/response/body/body-stream.test.ts"
+    ],
+    "tried": 9,
+    "caught": 4,
+    "notCaught": 5,
+    "timeout": 0,
+    "invalid": 0,
+    "versions": {
+      "tool": "4f041c8",
+      "node": "26.15.1",
+      "vitest": "5.1.2",
+      "packageManager": "pnpm@11.27.1"
+    },
+    "machine": {
+      "platform": "darwin",
+      "release": "27.2.0",
+      "cpu": "Apple M2",
+      "cores": 8,
+      "memoryGb": 16
+    }
   }
 }
