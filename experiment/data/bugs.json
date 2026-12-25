@@ -50,5 +50,57 @@
       "cores": 8,
       "memoryGb": 16
     }
+  },
+  "query": {
+    "commit": "40991b1632e48d50b43c0016fdf4253bd78bc62e",
+    "seed": "vitest-narrow-bugs-1",
+    "ruleVersion": 1,
+    "sites": 1525,
+    "timeoutSec": 300,
+    "cleanRuns": [
+      {
+        "elapsedSec": 11.905570625000008,
+        "filesFailed": [],
+        "testsPassed": 449,
+        "testsFailed": 0,
+        "loadBefore": 45.205078125,
+        "loadAfter": 47.7353515625
+      },
+      {
+        "elapsedSec": 15.85650179200001,
+        "filesFailed": [],
+        "testsPassed": 449,
+        "testsFailed": 0,
+        "loadBefore": 47.7353515625,
+        "loadAfter": 54.66943359375
+      },
+      {
+        "elapsedSec": 14.811881540999995,
+        "filesFailed": [],
+        "testsPassed": 449,
+        "testsFailed": 0,
+        "loadBefore": 54.66943359375,
+        "loadAfter": 55.60107421875
+      }
+    ],
+    "flakyFiles": [],
+    "tried": 136,
+    "caught": 100,
+    "notCaught": 36,
+    "timeout": 0,
+    "invalid": 0,
+    "versions": {
+      "tool": "2c65586",
+      "node": "26.15.1",
+      "vitest": "5.1.2",
+      "packageManager": "pnpm@12.18.0"
+    },
+    "machine": {
+      "platform": "darwin",
+      "release": "27.2.0",
+      "cpu": "Apple M2",
+      "cores": 8,
+      "memoryGb": 16
+    }
   }
 }
