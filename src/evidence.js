@@ -1,9 +1,9 @@
 // Recordings: what each test file executed and the source it ran against, and the decision they support.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, matchesGlob, relative, resolve } from 'node:path'
-import { compare, executed, sha, stripSourceMap, summarize, version } from './source.js'
+import { compare, executed, hasGlob, sha, stripSourceMap, summarize, version } from './source.js'
 
-const FORMAT = 3
+const FORMAT = 4
 const SETUP = join(import.meta.dirname, 'setup.js')
 // what this tool adds to every test file
 const OWN = [SETUP, join(import.meta.dirname, 'strip.js')]
@@ -82,6 +82,7 @@ export class Evidence {
     this.current = new Map()
     this.listed = new Map()
     this.hashes = new Map()
+    this.listings = new Map()
     this.lost = true
     try {
       // a checksum, since damage that still parses could remove a test file
@@ -143,6 +144,45 @@ export class Evidence {
     )
   }
 
+  hash(file) {
+    const id = `${hashFile.name}\0${file}`
+    if (!this.hashes.has(id)) this.hashes.set(id, hashFile(file))
+    return this.hashes.get(id)
+  }
+
+  // The names in every directory an import of one of `files` can look in, since a new file can take an import over.
+  // Null if one changed after `before`: what the run saw is unknown.
+  layout(files, before = Infinity) {
+    const { root } = this.vitest.config
+    const dirs = new Set()
+    for (const file of files) {
+      for (let dir = dirname(file); !dirs.has(dir) && (dir === root || !`${root}/`.startsWith(`${dir}/`)); dir = dirname(dir)) {
+        dirs.add(dir)
+        if (dir === root) break
+      }
+    }
+    const listings = []
+    for (const dir of [...dirs].sort()) {
+      if (!this.listings.has(dir)) {
+        let listing = null
+        try {
+          listing = { changed: statSync(dir).mtimeMs, names: readdirSync(dir).sort() }
+        } catch {}
+        this.listings.set(dir, listing)
+      }
+      const listing = this.listings.get(dir)
+      if (!listing || listing.changed > before) return null
+      listings.push([dir, listing.names])
+    }
+    return sha(JSON.stringify(listings))
+  }
+
+  // Whether files with the same bytes compile as they did for `recording`. With its module cache on, Vitest runs the
+  // code it compiled before for them, unless they have a glob import.
+  settled(spec, recording) {
+    return spec.project.config.fsModuleCache === true && recording.layout !== null && recording.layout === this.layout(Object.keys(recording.deps))
+  }
+
   // the transformed code of `file`, kept for the whole decision because most test files share their modules
   compile(spec, environment, file) {
     const id = `${spec.project.name}\0${environment}\0${file}`
@@ -159,10 +199,14 @@ export class Evidence {
     return this.current.get(id)
   }
 
+  recompiles(recorded, settled) {
+    return recorded.version && !(settled && !recorded.glob)
+  }
+
   // what differs in `file` since `recorded`, transformed the way the test file executed it
-  async change(spec, environment, file, recorded) {
+  async change(spec, environment, file, recorded, settled) {
     // same bytes can still compile differently (`import.meta.glob`, resolution), so compare those too
-    if (hashFile(file) === recorded.hash && !recorded.version) return { changed: [] }
+    if (this.hash(file) === recorded.hash && !this.recompiles(recorded, settled)) return { changed: [] }
     if (!SCRIPT.test(file)) return { fallback: 'not a JavaScript or TypeScript file' }
     if (!recorded.version) return { fallback: 'no recording of its functions' }
     try {
@@ -173,7 +217,7 @@ export class Evidence {
       // what ran that early is not in the recording
       return recorded.early && result.changed?.length ? { fallback: 'it can run before recording starts' } : result
     } catch {
-      return { fallback: hashFile(file) === 'missing' ? 'file deleted' : 'cannot be parsed' }
+      return { fallback: this.hash(file) === 'missing' ? 'file deleted' : 'cannot be parsed' }
     }
   }
 
@@ -197,17 +241,21 @@ export class Evidence {
     let reason = dependencies.some((file) => related.has(file)) ? null : 'selected for a reason unknown to vitest-narrow'
     const missed = []
     let recompiled
-    for (const [file, { version }] of Object.entries(recording.deps)) if (version) this.compile(spec, recording.environment, file)
+    const settled = this.settled(spec, recording)
+    for (const [file, recorded] of Object.entries(recording.deps)) {
+      const same = this.hash(file) === recorded.hash
+      if (recorded.version && (!same || this.recompiles(recorded, settled))) this.compile(spec, recording.environment, file)
+    }
     for (const file of new Set([...dependencies, ...Object.keys(recording.deps)])) {
       const recorded = recording.deps[file]
       const path = relative(this.vitest.config.root, file)
       if (!recorded) {
         reason ??= `${path} is not in the recording`
-      } else if (file === spec.moduleId && hashFile(file) !== recorded.hash) {
+      } else if (file === spec.moduleId && this.hash(file) !== recorded.hash) {
         reason ??= 'test file changed'
       } else {
-        const { changed, fallback } = await this.change(spec, recording.environment, file, recorded)
-        if (fallback && hashFile(file) === recorded.hash) {
+        const { changed, fallback } = await this.change(spec, recording.environment, file, recorded, settled)
+        if (fallback && this.hash(file) === recorded.hash) {
           // an edit elsewhere did this, so that edit is the better reason if there is one
           if (file !== spec.moduleId) fallbacks.push(file)
           recompiled ??= `${path}: compiles differently, ${fallback}`
@@ -218,7 +266,7 @@ export class Evidence {
           const hit = changed.find((name) => recorded.ran.includes(name))
           if (hit) reason ??= `executed ${hit} in ${path}`
           else if (changed.length) missed.push(`did not execute ${changed.join(', ')} in ${path}`)
-          else if (hashFile(file) !== recorded.hash) missed.push(`only types, comments or formatting changed in ${path}`)
+          else if (this.hash(file) !== recorded.hash) missed.push(`only types, comments or formatting changed in ${path}`)
           else if (related.has(file)) missed.push(`contents of ${path} unchanged`)
         }
       }
@@ -269,6 +317,7 @@ export class Evidence {
     // an error outside any test leaves the module "passed"
     const errors = this.vitest.state.getUnhandledErrors()
     this.listed.clear()
+    this.listings.clear()
     for (const spec of specs) {
       const key = this.key(spec)
       const module = spec.testModule
@@ -296,15 +345,16 @@ export class Evidence {
             const { code } = await spec.project.vite.environments[environment].transformRequest(file)
             const summary = summarize(stripSourceMap(code))
             const stored = version(summary)
-            summaries.set(id, { summary, stored, version: sha(JSON.stringify(stored)) })
+            summaries.set(id, { summary, stored, version: sha(JSON.stringify(stored)), glob: hasGlob(readFileSync(file, 'utf8')) })
           }
         } catch {
           continue
         }
-        const { summary, stored, version: storedId } = summaries.get(id)
+        const { summary, stored, version: storedId, glob } = summaries.get(id)
         // anything else ran than what the file compiles to now
         if (scripts.some(({ path, hash }) => path !== file || hash !== stored.code)) continue
         recorded.version = storedId
+        if (glob) recorded.glob = true
         recorded.ran = [...new Set(scripts.flatMap(({ ran }) => executed(summary.functions, ran)))]
         this.versions[recorded.version] = stored
       }
@@ -312,6 +362,7 @@ export class Evidence {
         vitest: this.vitest.version,
         node: process.version,
         environment,
+        layout: this.layout(dependencies, startTime),
         globals: Object.fromEntries(this.globalFiles(spec.project).map((file) => [file, hashOf(file)])),
         manifests: Object.fromEntries([...this.manifestsFor(spec.project, dependencies)].map((file) => [file, once(hashManifest)(file)])),
         deps,

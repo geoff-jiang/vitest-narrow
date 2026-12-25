@@ -179,6 +179,42 @@ test('a file added under import.meta.glob changes its unedited importer', () => 
   assert.equal(result.status, 1)
 })
 
+test('a file added where a dynamic import with a template looks changes its unedited importer', () => {
+  const p = project({
+    'src/load.js': 'export const load = (name) => import(`./plugins/${name}.js`)\n',
+    'src/plugins/one.js': 'export default 1\n',
+    'src/b.js': 'export function b() {\n  return 1\n}\n',
+    'a.test.js': spec('a', "import { load } from './src/load.js'\nimport './src/b.js'", "await expect(load('two')).rejects.toThrow()"),
+  })
+  p.run()
+  p.write('src/plugins/two.js', 'export default 2\n')
+  p.edit('src/b.js', 'return 1', 'return 2')
+  const result = p.run('--explain')
+  assert.deepEqual(result.ran, ['a'], result.out)
+  assert.equal(result.status, 1)
+})
+
+test('without Vitest’s module cache, unedited files are compiled again to compare them', () => {
+  const p = project({
+    // compiles to something else when an environment variable changes, which nothing else notices
+    'vitest.config.js': `export default {
+  plugins: [{ name: 'env', transform: (code, id) => id.endsWith('src/a.js') ? code.replace('VALUE', process.env.VALUE ?? '1') : undefined }],
+  test: { fsModuleCache: false },
+}
+`,
+    'src/a.js': 'export function a() {\n  return VALUE\n}\n',
+    'src/b.js': 'export function b() {\n  return 1\n}\n',
+    'a.test.js': spec('a', "import { a } from './src/a.js'\nimport './src/b.js'", 'expect(a()).toBe(1)'),
+  })
+  p.run()
+  p.edit('src/b.js', 'return 1', 'return 2')
+  process.env.VALUE = '2'
+  const result = p.run('--explain')
+  delete process.env.VALUE
+  assert.deepEqual(result.ran, ['a'], result.out)
+  assert.equal(result.status, 1)
+})
+
 // each loads and calls `boot` somewhere the recording cannot see
 for (const [what, files] of Object.entries({
   'a snapshot serializer': {

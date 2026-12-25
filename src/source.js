@@ -6,6 +6,11 @@ export { stripSourceMap } from './strip.js'
 
 export const sha = (data) => createHash('sha1').update(data).digest('base64')
 
+// The files that Vitest never reuses compiled code for, because they depend on which other files exist. Its own rule,
+// from `hasGlobImport`; Vite turns the two templates into `import.meta.glob`.
+export const hasGlob = (source) =>
+  source.includes('import.meta.glob') || /\bimport\s*\(\s*`[^`]*\$\{|\bnew\s+URL\s*\(\s*`[^`]*\$\{/.test(source)
+
 const positions = new Set(['start', 'end', 'loc', 'range'])
 const serialize = (node, blanked) =>
   JSON.stringify(node, function (key, value) {
