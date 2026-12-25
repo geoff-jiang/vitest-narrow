@@ -37,6 +37,7 @@ export class Evidence {
     this.path = join(vitest.viteConfig.cacheDir, 'vitest-narrow.json')
     this.tests = {}
     this.versions = {}
+    this.current = new Map()
     try {
       const stored = JSON.parse(readFileSync(this.path, 'utf8'))
       if (stored.format === FORMAT) ({ tests: this.tests, versions: this.versions } = stored)
@@ -79,6 +80,22 @@ export class Evidence {
     )
   }
 
+  // the transformed code of `file`, kept for the whole decision because most test files share their modules
+  compile(spec, environment, file) {
+    const id = `${spec.project.name}\0${environment}\0${file}`
+    if (!this.current.has(id)) {
+      const compiled = spec.project.vite.environments[environment].transformRequest(file).then(({ code }) => {
+        const stripped = stripSourceMap(code)
+        let parsed
+        // few files differ, so most never need parsing
+        return { hash: sha(stripped), version: () => (parsed ??= version(summarize(stripped))) }
+      })
+      compiled.catch(() => {}) // handled by whoever awaits it
+      this.current.set(id, compiled)
+    }
+    return this.current.get(id)
+  }
+
   // what differs in `file` since `recorded`, transformed the way the test file executed it
   async change(spec, environment, file, recorded) {
     // same bytes can still compile differently (`import.meta.glob`, resolution), so compare those too
@@ -86,8 +103,10 @@ export class Evidence {
     if (!SCRIPT.test(file)) return { fallback: 'not a JavaScript or TypeScript file' }
     if (!recorded.version) return { fallback: 'no recording of its functions' }
     try {
-      const { code } = await spec.project.vite.environments[environment].transformRequest(file)
-      const result = compare(this.versions[recorded.version], version(summarize(stripSourceMap(code))))
+      const now = await this.compile(spec, environment, file)
+      const before = this.versions[recorded.version]
+      if (now.hash === before.code) return { changed: [] }
+      const result = compare(before, now.version())
       // what ran that early is not in the recording
       return recorded.early && result.changed?.length ? { fallback: 'it can run before recording starts' } : result
     } catch {
@@ -114,6 +133,7 @@ export class Evidence {
     let reason = dependencies.some((file) => related.has(file)) ? null : 'selected for a reason unknown to vitest-narrow'
     const missed = []
     let recompiled
+    for (const [file, { version }] of Object.entries(recording.deps)) if (version) this.compile(spec, recording.environment, file)
     for (const file of new Set([...dependencies, ...Object.keys(recording.deps)])) {
       const recorded = recording.deps[file]
       const path = relative(this.vitest.config.root, file)
@@ -175,7 +195,7 @@ export class Evidence {
           if (!summaries.has(id)) {
             const { code } = await spec.project.vite.environments[environment].transformRequest(file)
             const stripped = stripSourceMap(code)
-            summaries.set(id, { code: stripped, ...summarize(stripped) })
+            summaries.set(id, summarize(stripped))
           }
         } catch {
           continue

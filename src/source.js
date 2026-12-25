@@ -65,6 +65,7 @@ export function summarize(code) {
   visit(program, [])
   const bodies = new Set(functions.map((f) => f.fn.body))
   return {
+    code,
     skeleton: sha(serialize(program, bodies)),
     imports: sha(program.body.map((s) => serialize(s, bodies)).filter((s) => MODULE_SYNTAX.test(s)).join()),
     functions,
@@ -76,7 +77,8 @@ export const executed = (functions, ranges) =>
   functions.filter((f) => ranges.some(([start, end]) => start >= f.start && end <= f.end)).map((f) => f.name)
 
 /** The stored form of a summary: each function as `[name, body, signature]`. */
-export const version = ({ skeleton, imports, functions }) => ({
+export const version = ({ code, skeleton, imports, functions }) => ({
+  code: sha(code),
   skeleton,
   imports,
   functions: functions.map(({ name, fn }) => [name, sha(serialize(fn.body)), sha(serialize(fn, new Set([fn.body])))]),
