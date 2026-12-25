@@ -17,6 +17,15 @@ const CHANGES = {
   msw: '`node` project only. **`test/support/alias.ts` is rewritten so tests import `src/` instead of the built `lib/` bundle.** As shipped, a source edit selects no tests.',
 }
 
+// The commits and the pass bar were fixed first; the tool was not, so readers have to know.
+const TOOL_CHANGES = `## Changes to the tool after trial runs
+
+The commits, the bug rule and the pass bar were fixed before any result. The tool was changed after trial runs on these same commits, so it may suit them better than others. Every row here was measured after the last change, and trial rows are not included.
+
+- \`bcf96a1\`: a version bump or a pnpm reinstall no longer discards recordings. Found on query.
+- \`9ebb588\`: recording no longer goes through V8's debugger. On msw, recording added 43% CPU time before and 19% after.
+- \`54b7d48\`, \`eea749b\`: source files that Vitest will not compile again are no longer compiled to decide what to run. Found on hono, where that took 1 to 2.5 s with nothing changed.`
+
 const sum = (values) => values.reduce((a, b) => a + b, 0)
 
 export function median(values) {
@@ -309,6 +318,7 @@ export function page(repos) {
     table(['Pass bar', 'Result'], Object.entries(result.parts).map(([part, verdict]) => [part, verdict])),
     `${result.misses} confirmed Miss(es) over ${result.tested} checked bugs; the experiment needs at least ${MIN_BUGS}.`,
     'Each timing is the median per mode over the rounds of a commit. Whole commits come first; single-function edits are the best case.',
+    TOOL_CHANGES,
     ...Object.entries(repos).map(([name, data]) => section(name, data, result.stats[name])),
   ].join('\n\n') + '\n'
 }

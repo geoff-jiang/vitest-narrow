@@ -35,11 +35,17 @@ function childEnv(extraPath = []) {
   return env
 }
 
-export function vitestVersion(dir) {
+// in the package or, in a monorepo, above it
+export function vitestManifest(dir) {
   for (let at = dir; at !== dirname(at); at = dirname(at)) {
     const file = join(at, 'node_modules/vitest/package.json')
-    if (fs.existsSync(file)) return readJson(file).version
+    if (fs.existsSync(file)) return file
   }
+}
+
+export function vitestVersion(dir) {
+  const file = vitestManifest(dir)
+  return file && readJson(file).version
 }
 
 export const packageManager = (root) => readJson(join(root, 'package.json')).packageManager.split('+')[0]

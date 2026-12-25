@@ -37,6 +37,7 @@ const verdicts = (repos) => Object.values(analyze(repos).parts)
 test('all three parts pass', () => {
   assert.deepEqual(verdicts(three()), ['pass', 'pass', 'pass'])
   assert.match(page(three()), /\*\*PASS\*\*/)
+  assert.match(page(three()), /## Changes to the tool after trial runs/)
 })
 
 test('a confirmed Miss fails safety and is shown', () => {

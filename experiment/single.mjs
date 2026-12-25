@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { context, lock, readJson, resumeRows, run } from './replay.mjs'
+import { context, lock, readJson, resumeRows, run, vitestManifest } from './replay.mjs'
 import { REPOS, WORK } from './repos.mjs'
 import { bugSet, checkoutAtHead, editSource, prepare, recordingsFile, reset, restoreSource } from './safety.mjs'
 
@@ -44,7 +44,7 @@ export function harmless(code, program, start, end) {
 
 // the repo's own Vite, which parses and compiles the source as its tests do
 async function viteOf(pkg) {
-  const vitest = fs.realpathSync(join(pkg, 'node_modules/vitest/package.json'))
+  const vitest = fs.realpathSync(vitestManifest(pkg))
   return import(pathToFileURL(createRequire(vitest).resolve('vite')))
 }
 
