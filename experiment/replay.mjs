@@ -35,14 +35,14 @@ function childEnv(extraPath = []) {
   return env
 }
 
-function vitestVersion(dir) {
+export function vitestVersion(dir) {
   for (let at = dir; at !== dirname(at); at = dirname(at)) {
     const file = join(at, 'node_modules/vitest/package.json')
     if (fs.existsSync(file)) return readJson(file).version
   }
 }
 
-const packageManager = (root) => readJson(join(root, 'package.json')).packageManager.split('+')[0]
+export const packageManager = (root) => readJson(join(root, 'package.json')).packageManager.split('+')[0]
 
 function pnpm(root, args, log) {
   const fd = fs.openSync(log, 'a')
@@ -55,7 +55,7 @@ function pnpm(root, args, log) {
   }
 }
 
-class Checkout {
+export class Checkout {
   constructor(name, label) {
     this.repo = REPOS[name]
     this.root = join(WORK, name, label)
@@ -133,7 +133,8 @@ export function parseTimes(output) {
   return { cpuUserSec: user, cpuSystemSec: system }
 }
 
-async function run(checkout, command, logFile) {
+// An abort kills the command with everything it started, which needs its own process group.
+export async function run(checkout, command, logFile, signal) {
   const report = `${logFile}.json`
   const times = `${logFile}.times`
   fs.rmSync(report, { force: true })
@@ -145,8 +146,13 @@ async function run(checkout, command, logFile) {
   const loadBefore = os.loadavg()[0]
   const started = performance.now()
   const exitCode = await new Promise((resolve, reject) => {
-    const child = spawn('/bin/sh', ['-c', MEASURE, 'sh', times, bin, ...args], { cwd: checkout.pkg, env, stdio: ['ignore', fd, fd] })
-    child.on('error', reject).on('exit', (code, signal) => resolve(code ?? signal))
+    const child = spawn('/bin/sh', ['-c', MEASURE, 'sh', times, bin, ...args], { cwd: checkout.pkg, env, stdio: ['ignore', fd, fd], detached: !!signal })
+    const kill = () => process.kill(-child.pid, 'SIGKILL')
+    signal?.addEventListener('abort', kill)
+    child.on('error', reject).on('exit', (code, killed) => {
+      signal?.removeEventListener('abort', kill)
+      resolve(code ?? killed)
+    })
   })
   const elapsedSec = (performance.now() - started) / 1000
   fs.closeSync(fd)
@@ -176,7 +182,7 @@ function alive(pid) {
   }
 }
 
-function lock() {
+export function lock() {
   const file = join(WORK, 'lock')
   if (fs.existsSync(file)) {
     const pid = Number(fs.readFileSync(file, 'utf8'))
@@ -187,6 +193,14 @@ function lock() {
   // No signal handlers: a kill must end the process at once, not be recorded as a failed commit.
   process.on('exit', () => fs.rmSync(file, { force: true }))
 }
+
+export const describeMachine = () => ({
+  platform: os.platform(),
+  release: os.release(),
+  cpu: os.cpus()[0].model,
+  cores: os.cpus().length,
+  memoryGb: Math.round(os.totalmem() / 2 ** 30),
+})
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { commits: { type: 'string' } } })
@@ -203,13 +217,7 @@ async function main() {
   lock()
   const results = join(WORK, 'results', `${name}.jsonl`)
   const rows = fs.existsSync(results) ? fs.readFileSync(results, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
-  const machine = {
-    platform: os.platform(),
-    release: os.release(),
-    cpu: os.cpus()[0].model,
-    cores: os.cpus().length,
-    memoryGb: Math.round(os.totalmem() / 2 ** 30),
-  }
+  const machine = describeMachine()
 
   const record = (checkout, row) => {
     const full = {
