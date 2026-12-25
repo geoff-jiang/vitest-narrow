@@ -28,7 +28,9 @@ function project(files, { base = join(root, '.tmp'), prefix = 'p-', cwd = '.' } 
   dirs.push(dir)
   put(dir, { 'package.json': '{"type":"module"}', [join(cwd, 'vitest.config.js')]: 'export default {}\n', ...files })
   const at = join(dir, cwd)
-  const log = join(at, 'ran.log')
+  // beside the project, since a file that appears in it makes vitest-narrow compile everything again
+  const log = `${dir}.log`
+  dirs.push(log)
   const ran = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').sort() : [])
   // Vitest's caches and our recordings
   const stored = (name) => readdirSync(at, { recursive: true }).filter((f) => basename(f) === name).map((f) => join(at, f))
@@ -46,7 +48,7 @@ function project(files, { base = join(root, '.tmp'), prefix = 'p-', cwd = '.' } 
     remove: (name) => rmSync(join(dir, name)),
     run(from = at) {
       rmSync(log, { force: true })
-      const result = spawnSync(process.execPath, [bin], { cwd: from, encoding: 'utf8', env, timeout: 90_000 })
+      const result = spawnSync(process.execPath, [bin], { cwd: from, encoding: 'utf8', env: { ...env, RAN_LOG: log }, timeout: 90_000 })
       const out = result.stdout + result.stderr
       return { out, status: result.status, ran: ran(), summary: out.match(/^vitest-narrow: \d.*$/m)?.[0] }
     },
@@ -54,7 +56,7 @@ function project(files, { base = join(root, '.tmp'), prefix = 'p-', cwd = '.' } 
     async interrupt(signal, ready) {
       rmSync(log, { force: true })
       // its own process group, so that the workers a killed command leaves behind can be stopped
-      const child = spawn(process.execPath, [bin], { cwd: at, env, stdio: 'ignore', detached: true })
+      const child = spawn(process.execPath, [bin], { cwd: at, env: { ...env, RAN_LOG: log }, stdio: 'ignore', detached: true })
       const exited = new Promise((resolve) => child.on('exit', (code, by) => resolve(by ?? code)))
       try {
         for (let waited = 0; !ready(); waited += 50) {
@@ -76,7 +78,7 @@ function project(files, { base = join(root, '.tmp'), prefix = 'p-', cwd = '.' } 
 const spec = (name, imports, body) => `import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 ${imports}
-appendFileSync('ran.log', '${name}\\n')
+appendFileSync(process.env.RAN_LOG, '${name}\\n')
 test('${name}', async () => {
   ${body}
 }, 60_000)
@@ -109,7 +111,7 @@ const ALL = ['add', 'mul', 'other']
 const unexecuted = (p, to = 'return a + 0\n') => p.edit('src/math.js', 'return a\n', to)
 
 test('a failed file runs until it passes, however it failed and whatever Vitest remembers', () => {
-  const load = "import { appendFileSync } from 'node:fs'\nimport { test } from 'vitest'\nappendFileSync('ran.log', 'load\\n')\nawait import('./src/broken.js')\ntest('load', () => {})\n"
+  const load = "import { appendFileSync } from 'node:fs'\nimport { test } from 'vitest'\nappendFileSync(process.env.RAN_LOG, 'load\\n')\nawait import('./src/broken.js')\ntest('load', () => {})\n"
   const p = math({ 'load.test.js': load, 'src/broken.js': "throw new Error('no')\n" })
   p.edit('src/math.js', 'a * b', 'a + b')
   assert.deepEqual(p.run().ran, ['add', 'load', 'mul', 'other'])

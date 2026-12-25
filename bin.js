@@ -72,7 +72,10 @@ try {
   owed.forEach((spec) => reasons.push(`kept    ${label(spec)}: no trusted recording of it passing`))
   // the run must transform what is on disk then, not what was compared just now
   for (const project of vitest.projects) {
-    Object.values(project.vite.environments).forEach((env) => env.moduleGraph.invalidateAll())
+    for (const env of Object.values(project.vite.environments)) {
+      env.moduleGraph.invalidateAll()
+      vitest.cache._modules.invalidateAllCachePaths(env)
+    }
   }
   console.log(
     `vitest-narrow: ${files(run.length)} run, ${removed} removed, ${fallbacks.size} source file${fallbacks.size === 1 ? '' : 's'} fell back`,

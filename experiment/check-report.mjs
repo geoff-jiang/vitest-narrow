@@ -86,6 +86,10 @@ test('commits that did not run in both modes are listed and left out; repeats us
   assert.equal(recorded.commits, 1)
   assert.equal(recorded.elapsed.narrow, 62)
   assert.match(left[0].why, /could not run/)
+  // only the tool could not run it, so this repo cannot count as measured
+  assert.deepEqual(verdicts(repos), ['pass', 'incomplete', 'incomplete'])
+  for (const row of replay.filter((r) => r.commit === 'bbbbbbb')) row.error = 'no test report: boom'
+  assert.deepEqual(verdicts(repos), ['pass', 'pass', 'pass'])
   assert.match(page(repos), /bbbbbbb \| narrow \| 1 \| could not run: no test report: boom \| left out/)
 })
 
@@ -231,6 +235,9 @@ test('a real run finds a Miss, restores everything, and cleans up after a kill',
   // passes.test.js is in the made-up `failed` list but does not fail
   assert.deepEqual(row.hidden.map((h) => [h.file, h.class]), [['inspects.test.js', 'confirmed miss'], ['passes.test.js', 'unrepeatable']])
   assert.equal(readFileSync(join(project, 'src/a.js'), 'utf8'), source)
+  // rows measured with another version of the tool are not added to
+  writeFileSync(results, JSON.stringify({ ...row, versions: { ...row.versions, toolHash: 'other' } }) + '\n')
+  await assert.rejects(checkBugs({ checkout, bugs: [planted], flaky: [], commands, results, logs: join(root, 'logs') }), /another version of the tool/)
   assert.equal(statSync(join(project, 'src/a.js'), { bigint: true }).mtimeNs, mtime)
   rmSync(root, { recursive: true, force: true })
 })

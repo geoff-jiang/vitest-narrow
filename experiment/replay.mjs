@@ -5,7 +5,7 @@ import os from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, mirror } from './commits.mjs'
-import { installTool, REPOS, VITEST, WORK } from './repos.mjs'
+import { installTool, REPOS, toolHash, VITEST, WORK } from './repos.mjs'
 
 export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
@@ -47,9 +47,16 @@ export const packageManager = (root) => readJson(join(root, 'package.json')).pac
 export const readRows = (file) =>
   fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
 
+/** The rows to resume from. Rows of another version of the tool must not be mixed with new ones. */
+export function resumeRows(file) {
+  const rows = readRows(file)
+  if (rows.some((row) => row.versions.toolHash !== toolHash())) throw new Error(`${file} has rows from another version of the tool; move it away to start over`)
+  return rows
+}
+
 // what every row of raw data says about where it came from
 export const context = (checkout) => ({
-  versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
+  versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), toolHash: toolHash(), node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
   machine: describeMachine(),
   at: new Date().toISOString(),
 })
@@ -91,7 +98,8 @@ export class Checkout {
   advance(sha, { reinstall = false } = {}) {
     const from = this.state.commit
     const interrupted = this.state.advancing
-    if (from === sha && !reinstall && !interrupted) return
+    // the tool can have changed although the commit has not
+    if (from === sha && !reinstall && !interrupted) return installTool(this.pkg)
     this.save({ advancing: true })
     const changed = from ? git(this.root, 'diff', '--name-only', '--no-renames', from, sha).split('\n') : []
     reinstall ||= !from || interrupted || changed.some((file) => MANIFEST.test(file))
@@ -268,7 +276,7 @@ async function main() {
   fs.mkdirSync(join(WORK, 'results'), { recursive: true })
   lock()
   const results = join(WORK, 'results', `${name}.jsonl`)
-  const rows = readRows(results)
+  const rows = resumeRows(results)
 
   const record = (checkout, row) => {
     const full = { repo: name, round, ...row, ...context(checkout) }

@@ -13,7 +13,9 @@ after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true }))
 export function project(files) {
   mkdirSync(join(root, '.tmp'), { recursive: true })
   const dir = mkdtempSync(join(root, '.tmp', 'p-'))
-  dirs.push(dir)
+  // beside the project, since a file that appears in it makes vitest-narrow compile everything again
+  const log = `${dir}.log`
+  dirs.push(dir, log)
   const write = (name, text) => {
     mkdirSync(dirname(join(dir, name)), { recursive: true })
     writeFileSync(join(dir, name), text)
@@ -30,16 +32,16 @@ export function project(files) {
     },
     remove: (name) => rmSync(join(dir, name)),
     run(...args) {
-      rmSync(join(dir, 'ran.log'), { force: true })
+      rmSync(log, { force: true })
       const result = spawnSync(process.execPath, [bin, ...args], {
         cwd: dir,
         encoding: 'utf8',
-        env: { ...process.env, NO_COLOR: '1', CI: '', NODE_TEST_CONTEXT: '' },
+        env: { ...process.env, NO_COLOR: '1', CI: '', NODE_TEST_CONTEXT: '', RAN_LOG: log },
         timeout: 60_000,
       })
       let ran = []
       try {
-        ran = readFileSync(join(dir, 'ran.log'), 'utf8').trim().split('\n').sort()
+        ran = readFileSync(log, 'utf8').trim().split('\n').sort()
       } catch {}
       const out = result.stdout + result.stderr
       return { out, status: result.status, ran, summary: out.match(/^vitest-narrow: \d.*$/m)?.[0] }
@@ -54,7 +56,7 @@ export const summary = (run, removed, fell) =>
 export const spec = (name, imports, body) => `import { appendFileSync } from 'node:fs'
 import { expect, test, vi } from 'vitest'
 ${imports}
-appendFileSync('ran.log', '${name}\\n')
+appendFileSync(process.env.RAN_LOG, '${name}\\n')
 test('${name}', async () => {
   ${body}
 })

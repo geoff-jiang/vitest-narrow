@@ -225,7 +225,7 @@ test('the same test file in two projects is recorded per project', () => {
     't.test.js': `import { appendFileSync } from 'node:fs'
 import { inject, test } from 'vitest'
 import * as a from './src/a.js'
-appendFileSync('ran.log', inject('which') + '\\n')
+appendFileSync(process.env.RAN_LOG, inject('which') + '\\n')
 test('t', () => { a[inject('which')]() })
 `,
   })

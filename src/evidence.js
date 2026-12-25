@@ -1,9 +1,9 @@
 // Recordings: what each test file executed and the source it ran against, and the decision they support.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, matchesGlob, relative, resolve } from 'node:path'
-import { compare, executed, hasGlob, sha, stripSourceMap, summarize, version } from './source.js'
+import { compare, executed, sha, stripSourceMap, summarize, version } from './source.js'
 
-const FORMAT = 4
+const FORMAT = 5
 const SETUP = join(import.meta.dirname, 'setup.js')
 // what this tool adds to every test file
 const OWN = [SETUP, join(import.meta.dirname, 'strip.js')]
@@ -83,6 +83,7 @@ export class Evidence {
     this.listed = new Map()
     this.hashes = new Map()
     this.listings = new Map()
+    this.stored = new Map()
     this.lost = true
     try {
       // a checksum, since damage that still parses could remove a test file
@@ -177,10 +178,25 @@ export class Evidence {
     return sha(JSON.stringify(listings))
   }
 
-  // Whether files with the same bytes compile as they did for `recording`. With its module cache on, Vitest runs the
-  // code it compiled before for them, unless they have a glob import.
-  settled(spec, recording) {
-    return spec.project.config.fsModuleCache === true && recording.layout !== null && recording.layout === this.layout(Object.keys(recording.deps))
+  // Whether imports still lead to the files they led to for `recording`.
+  settled(recording) {
+    return recording.layout !== null && recording.layout === this.layout(Object.keys(recording.deps))
+  }
+
+  // The name of the code that Vitest has in its module cache for `file` as it is now, and will run instead of compiling
+  // it. Null if it will compile it: the cache is off or was cleared, or a glob import or a plugin rules it out.
+  storedCode(project, environment, file) {
+    const id = `${project.name}\0${environment}\0${file}`
+    if (!this.stored.has(id)) {
+      let path = null
+      try {
+        const { config } = project
+        const env = project.vite.environments[environment]
+        if (config.fsModuleCache === true) path = this.vitest.cache._modules.generateCachePath(config, env, file, readFileSync(file, 'utf8'))
+      } catch {}
+      this.stored.set(id, path && existsSync(path) ? basename(path) : null)
+    }
+    return this.stored.get(id)
   }
 
   // the transformed code of `file`, kept for the whole decision because most test files share their modules
@@ -199,14 +215,17 @@ export class Evidence {
     return this.current.get(id)
   }
 
-  recompiles(recorded, settled) {
-    return recorded.version && !(settled && !recorded.glob)
+  // Whether `file`, with the same bytes, has to be compiled to know that it still compiles to the same.
+  recompiles(spec, environment, file, recorded, settled) {
+    if (!recorded.version) return false
+    const stored = settled && this.storedCode(spec.project, environment, file)
+    return !stored || !this.versions[recorded.version].stored.includes(stored)
   }
 
   // what differs in `file` since `recorded`, transformed the way the test file executed it
   async change(spec, environment, file, recorded, settled) {
     // same bytes can still compile differently (`import.meta.glob`, resolution), so compare those too
-    if (this.hash(file) === recorded.hash && !this.recompiles(recorded, settled)) return { changed: [] }
+    if (this.hash(file) === recorded.hash && !this.recompiles(spec, environment, file, recorded, settled)) return { changed: [] }
     if (!SCRIPT.test(file)) return { fallback: 'not a JavaScript or TypeScript file' }
     if (!recorded.version) return { fallback: 'no recording of its functions' }
     try {
@@ -241,10 +260,10 @@ export class Evidence {
     let reason = dependencies.some((file) => related.has(file)) ? null : 'selected for a reason unknown to vitest-narrow'
     const missed = []
     let recompiled
-    const settled = this.settled(spec, recording)
+    const settled = this.settled(recording)
     for (const [file, recorded] of Object.entries(recording.deps)) {
       const same = this.hash(file) === recorded.hash
-      if (recorded.version && (!same || this.recompiles(recorded, settled))) this.compile(spec, recording.environment, file)
+      if (recorded.version && (!same || this.recompiles(spec, recording.environment, file, recorded, settled))) this.compile(spec, recording.environment, file)
     }
     for (const file of new Set([...dependencies, ...Object.keys(recording.deps)])) {
       const recorded = recording.deps[file]
@@ -318,6 +337,7 @@ export class Evidence {
     const errors = this.vitest.state.getUnhandledErrors()
     this.listed.clear()
     this.listings.clear()
+    this.stored.clear()
     for (const spec of specs) {
       const key = this.key(spec)
       const module = spec.testModule
@@ -345,16 +365,20 @@ export class Evidence {
             const { code } = await spec.project.vite.environments[environment].transformRequest(file)
             const summary = summarize(stripSourceMap(code))
             const stored = version(summary)
-            summaries.set(id, { summary, stored, version: sha(JSON.stringify(stored)), glob: hasGlob(readFileSync(file, 'utf8')) })
+            const versionId = sha(JSON.stringify(stored))
+            const name = this.storedCode(spec.project, environment, file)
+            // the same code can be stored under several names, such as for a file edited back
+            const names = new Set(this.versions[versionId]?.stored)
+            if (name) names.add(name)
+            summaries.set(id, { summary, versionId, stored: { ...stored, stored: [...names] } })
           }
         } catch {
           continue
         }
-        const { summary, stored, version: storedId, glob } = summaries.get(id)
+        const { summary, stored, versionId } = summaries.get(id)
         // anything else ran than what the file compiles to now
         if (scripts.some(({ path, hash }) => path !== file || hash !== stored.code)) continue
-        recorded.version = storedId
-        if (glob) recorded.glob = true
+        recorded.version = versionId
         recorded.ran = [...new Set(scripts.flatMap(({ ran }) => executed(summary.functions, ran)))]
         this.versions[recorded.version] = stored
       }

@@ -4,7 +4,7 @@ import * as fs from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git } from './commits.mjs'
-import { cacheDirs, Checkout, context, lock, readJson, readRows, restoreCaches, run, saveCaches } from './replay.mjs'
+import { cacheDirs, Checkout, context, lock, readJson, readRows, restoreCaches, resumeRows, run, saveCaches } from './replay.mjs'
 import { REPOS, WORK } from './repos.mjs'
 
 export const DATA = process.env.REPLAY_DATA ?? join(import.meta.dirname, 'data')
@@ -104,7 +104,7 @@ export async function classify({ failed, ran, decisions, flaky, dir, rerun }) {
 
 /** Runs every bug that has no result yet, one row each. */
 export async function checkBugs({ checkout, bugs, flaky, commands, results, logs, limitSec = 300 }) {
-  const done = new Set(readRows(results).filter((row) => row.kind === 'bug' && !row.error).map((row) => row.id))
+  const done = new Set(resumeRows(results).filter((row) => row.kind === 'bug' && !row.error).map((row) => row.id))
   const pending = bugs.filter((bug) => !done.has(bug.id))
   if (!pending.length) return
   const record = (row) => fs.appendFileSync(results, JSON.stringify({ repo: checkout.name, ...row, ...context(checkout) }) + '\n')

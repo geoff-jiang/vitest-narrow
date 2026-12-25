@@ -60,12 +60,15 @@ function speed({ commits, replay }) {
   }
   const recorded = compare('recorded')
   const missing = perCommit.filter((c) => !c.full.attempted || !c.recorded.attempted || !c.narrow.attempted).length
+  // a commit that only one mode could run says something about that mode, so leaving it out would not be fair
+  const oneSided = perCommit.filter((c) => (c.recorded.elapsed === undefined) !== (c.narrow.elapsed === undefined)).map((c) => c.sha)
   return {
     recorded,
     full: compare('full'),
     left,
     missing,
-    complete: !missing && recorded.commits > 0,
+    oneSided,
+    complete: !missing && !oneSided.length && recorded.commits > 0,
     saving: recorded.commits ? 1 - recorded.elapsed.narrow / recorded.elapsed.other : undefined,
   }
 }
@@ -196,7 +199,7 @@ function section(name, data, s) {
 
   out.push(
     '### Speed (whole commits)',
-    `Elapsed time decides; CPU time is beside it. Recording is included in \`vitest-narrow\`'s time. ${speed.complete ? '' : `**Incomplete: ${speed.missing} of ${data.commits.length} commits lack a run in some mode, or none can be compared.**`}`,
+    `Elapsed time decides; CPU time is beside it. Recording is included in \`vitest-narrow\`'s time. ${speed.complete ? '' : `**Incomplete: ${speed.missing} of ${data.commits.length} commits lack a run in some mode, ${speed.oneSided.length} could run in only one of recorded mode and \`vitest-narrow\`, or none can be compared.**`}`,
     table(
       ['Compared over', 'Commits', 'Other mode elapsed (CPU)', '`vitest-narrow` elapsed (CPU)', 'Elapsed', 'Saved per commit: median (range)'],
       [['full suite', speed.full], ["Vitest's recorded mode", speed.recorded]].map(([label, c]) => [

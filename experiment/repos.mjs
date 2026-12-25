@@ -1,4 +1,5 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -9,12 +10,18 @@ function writeIfChanged(file, content) {
   if (!existsSync(file) || readFileSync(file, 'utf8') !== content) writeFileSync(file, content)
 }
 
+const TOOL = ['package.json', 'bin.js', 'src/evidence.js', 'src/setup.js', 'src/source.js', 'src/strip.js']
+const toolFile = (file) => fileURLToPath(new URL(`../${file}`, import.meta.url))
+
+// Identifies the tool that rows were measured with, whatever is committed.
+export const toolHash = () => TOOL.reduce((hash, file) => hash.update(readFileSync(toolFile(file))), createHash('sha1')).digest('hex').slice(0, 12)
+
 // A copy, not a link: the tool must load the clone's Vitest, as it does when a user installs it.
 export function installTool(pkg) {
-  for (const file of ['package.json', 'bin.js', 'src/evidence.js', 'src/setup.js', 'src/source.js', 'src/strip.js']) {
+  for (const file of TOOL) {
     const target = join(pkg, 'node_modules/vitest-narrow', file)
     mkdirSync(dirname(target), { recursive: true })
-    cpSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), target)
+    cpSync(toolFile(file), target)
   }
 }
 

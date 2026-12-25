@@ -194,6 +194,54 @@ test('a file added where a dynamic import with a template looks changes its uned
   assert.equal(result.status, 1)
 })
 
+for (const [what, key] of Object.entries({
+  'never cached': 'false',
+  'cached by other state': "readFileSync('data.txt', 'utf8')",
+})) {
+  test(`a file that a plugin has ${what} is compiled again to compare it`, () => {
+    const p = project({
+      'data.txt': '1',
+      // the plugin puts data.txt in src/a.js, and tells Vitest so
+      'vitest.config.js': `import { readFileSync } from 'node:fs'
+export default {
+  plugins: [{
+    name: 'inline',
+    transform: (code, id) => id.endsWith('src/a.js') ? code.replace('VALUE', readFileSync('data.txt', 'utf8')) : undefined,
+    configureVitest: ({ defineCacheKeyGenerator }) => defineCacheKeyGenerator(({ id }) => id.endsWith('src/a.js') ? ${key} : undefined),
+  }],
+}
+`,
+      'src/a.js': 'export function a() {\n  return VALUE\n}\n',
+      'src/b.js': 'export function b() {\n  return 1\n}\n',
+      'a.test.js': spec('a', "import { a } from './src/a.js'\nimport './src/b.js'", 'expect(a()).toBe(1)'),
+    })
+    p.run()
+    p.write('data.txt', '2')
+    p.edit('src/b.js', 'return 1', 'return 2')
+    const result = p.run('--explain')
+    assert.deepEqual(result.ran, ['a'], result.out)
+    assert.equal(result.status, 1)
+  })
+}
+
+test('files that cannot have changed are not compiled again', () => {
+  const p = project({
+    'vitest.config.js': `import { appendFileSync } from 'node:fs'
+export default {
+  plugins: [{ name: 'log', transform: (code, id) => { if (/src.[ab]\\.js/.test(id)) appendFileSync(process.env.RAN_LOG, id.split('/').pop() + '\\n') } }],
+}
+`,
+    'src/a.js': 'export function a() {\n  return 1\n}\n',
+    'src/b.js': 'export function b() {\n  return 1\n}\n',
+    'a.test.js': "import { test } from 'vitest'\nimport { a } from './src/a.js'\nimport './src/b.js'\ntest('a', () => { a() })\n",
+  })
+  assert.deepEqual([...new Set(p.run().ran)], ['a.js', 'b.js'])
+  p.edit('src/b.js', 'return 1', 'return 2')
+  const result = p.run()
+  assert.deepEqual(result.ran, ['b.js'], result.out)
+  assert.equal(result.summary, summary(0, 1, 0))
+})
+
 test('without Vitest’s module cache, unedited files are compiled again to compare them', () => {
   const p = project({
     // compiles to something else when an environment variable changes, which nothing else notices

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { context, lock, readJson, readRows, run } from './replay.mjs'
+import { context, lock, readJson, resumeRows, run } from './replay.mjs'
 import { REPOS, WORK } from './repos.mjs'
 import { bugSet, checkoutAtHead, editSource, prepare, recordingsFile, reset, restoreSource } from './safety.mjs'
 
@@ -75,7 +75,7 @@ async function main() {
   fs.mkdirSync(join(WORK, 'results'), { recursive: true })
   lock()
 
-  const rows = readRows(results)
+  const rows = resumeRows(results)
   const has = (mode, id) => rows.some((r) => r.kind === 'single' && r.mode === mode && r.id === id && !r.error)
   const pending = bugs.filter((bug) => !MODES.every((mode) => has(mode, bug.id)))
   const costRuns = values.limit ? 1 : COST_RUNS

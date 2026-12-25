@@ -23,8 +23,9 @@ await session.post('Profiler.startPreciseCoverage', { callCount: false, detailed
 // what Vitest's evaluator puts after a module's code
 const SUFFIX = '\n}}'
 
-// how much Vitest put in front of a module's code to evaluate it, or undefined for one that Node loaded as it is
-const startOf = (path) => worker.moduleExecutionInfo?.get(path)?.startOffset
+// How much Vitest put in front of a module's code to evaluate it, or undefined for one that Node loaded as it is.
+// Vitest notes 0 for those that it asked Node to load.
+const startOf = (path) => worker.moduleExecutionInfo?.get(path)?.startOffset || undefined
 
 // The code of `path` and where it starts in the script of `length` characters that V8 has, or null if that is unclear.
 function codeOf(path, length) {
