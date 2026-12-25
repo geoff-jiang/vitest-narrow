@@ -1,0 +1,27 @@
+{
+  "name": "vitest-narrow",
+  "version": "0.0.0",
+  "description": "Runs fewer tests than Vitest's own affected-test selection after a local edit",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "vitest-narrow": "./bin.js"
+  },
+  "files": [
+    "bin.js",
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "peerDependencies": {
+    "vitest": ">=5.1"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
