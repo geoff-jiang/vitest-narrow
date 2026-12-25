@@ -70,29 +70,31 @@ function speed({ commits, replay }) {
   }
 }
 
-// a kept line for a file Vitest did not select: it runs because it has not passed, so it is not baseline
-const OWED = /: no trusted recording of it passing$/
-const FALLBACK = /: (?:compiles differently, )?(not a JavaScript or TypeScript file|no recording of its functions|functions added, removed, renamed or reordered|imports or exports changed|parameters or signature of .+ changed|top-level code, class fields or decorators changed|more than one function is named .+|it can run before recording starts|file deleted|cannot be parsed)$/
+const FALLBACK = /: (?:compiles differently, )?(configuration, setup files, dependencies or Vitest version changed|not a JavaScript or TypeScript file|no recording of its functions|functions added, removed, renamed or reordered(?: \(.*\))?|imports or exports changed|parameters or signature of .+ changed|top-level code, class fields or decorators changed|more than one function is named .+|it can run before recording starts|file deleted|cannot be parsed)$/
 
+// The baseline is what recorded mode ran at the same commit. The files `vitest-narrow` itself says it removed are not:
+// Vitest keeps selecting a removed file until it runs, so they add up over the commits.
 function selection({ commits, replay }) {
   const shares = { narrowed: 0, 'partly narrowed': 0, 'run nothing': 0, 'no gain': 0 }
   const reasons = {}
   const totals = { commits: 0, narrow: 0, baseline: 0 }
-  for (const sha of commits) {
-    const row = replay
-      .filter((r) => r.kind === 'timed' && r.mode === 'narrow' && r.commit === sha && !r.error && !r.unseeded)
+  const first = (mode, sha) =>
+    replay
+      .filter((r) => r.kind === 'timed' && r.mode === mode && r.commit === sha && !r.error && !r.unseeded)
       .sort((a, b) => (a.round ?? 1) - (b.round ?? 1))[0]
-    if (!row) continue
+  for (const sha of commits) {
+    const row = first('narrow', sha)
+    const recorded = first('recorded', sha)
+    if (!row || !recorded) continue
     const lines = row.decisions ?? []
-    const removed = lines.filter((l) => l.startsWith('removed ')).length
-    const kept = lines.filter((l) => l.startsWith('kept ') && !OWED.test(l))
+    const removed = recorded.filesRun.some((file) => !row.filesRun.includes(file))
     const fellBack = Number(lines.join('\n').match(/(\d+) source files? fell back/)?.[1] ?? 0)
     totals.commits++
     totals.narrow += row.filesRun.length
-    totals.baseline += kept.length + removed
-    shares[!row.filesRun.length ? 'run nothing' : !removed ? 'no gain' : fellBack ? 'partly narrowed' : 'narrowed']++
+    totals.baseline += recorded.filesRun.length
+    shares[!removed ? 'no gain' : !row.filesRun.length ? 'run nothing' : fellBack ? 'partly narrowed' : 'narrowed']++
     const seen = new Set()
-    for (const line of kept) {
+    for (const line of lines.filter((l) => l.startsWith('kept '))) {
       const match = line.match(FALLBACK)
       if (!match) continue
       // one count per commit for each changed file and reason, however many test files load it
@@ -222,12 +224,12 @@ function section(name, data, s) {
 
   out.push(
     '### Selection',
-    `Over ${selection.commits} commits, \`vitest-narrow\` ran ${selection.narrow} test files of ${selection.baseline} in the baseline selection.`,
+    `Over ${selection.commits} commits, \`vitest-narrow\` ran ${selection.narrow} test files; Vitest's recorded mode ran ${selection.baseline}.`,
     table(
       ['Narrowed', 'Partly narrowed', 'Run nothing', 'No gain'],
       [Object.values(selection.shares).map((n) => `${n} (${percent(n / selection.commits)})`)],
     ),
-    'Narrowed: files were removed and no changed file fell back. Partly: files were removed and one fell back. Run nothing: no test file ran. No gain: none removed.',
+    'Against what recorded mode ran at that commit. Narrowed: files were removed and no changed file fell back. Partly: files were removed and one fell back. Run nothing: recorded mode ran files and `vitest-narrow` none. No gain: none removed.',
     Object.keys(selection.reasons).length
       ? `Fallback reasons, per changed file and commit (only the first reason of each kept test file is printed, so some can be hidden):\n\n${table(['Reason', 'Count'], Object.entries(selection.reasons).sort((a, b) => b[1] - a[1]))}`
       : 'No fallbacks.',

@@ -91,6 +91,7 @@ test('commits that did not run in both modes are listed and left out; repeats us
 
 test('decisions become selection figures', () => {
   const repos = three()
+  Object.assign(repos.hono.replay.find((r) => r.mode === 'recorded'), { filesRun: ['a.test.js', 'b.test.js', 'd.test.js'] })
   Object.assign(repos.hono.replay.find((r) => r.mode === 'narrow'), {
     decisions: [
       'vitest-narrow: 3 test files run, 1 removed, 1 source file fell back',
@@ -99,11 +100,38 @@ test('decisions become selection figures', () => {
       'kept    c.test.js: no trusted recording of it passing',
       'removed d.test.js: did not execute x in src/b.js',
     ],
+    filesRun: ['a.test.js', 'b.test.js', 'c.test.js'],
   })
   const { selection } = analyze(repos).stats.hono
-  assert.equal(selection.baseline, 3)
+  assert.equal(selection.baseline, 4)
+  assert.equal(selection.shares['no gain'], 1)
   assert.equal(selection.shares['partly narrowed'], 1)
   assert.deepEqual(selection.reasons, { 'imports or exports changed': 1 })
+})
+
+test('a file still selected because it was removed at an earlier commit is not a gain', () => {
+  const repos = three()
+  Object.assign(repos.hono.replay.find((r) => r.mode === 'narrow'), {
+    decisions: ['vitest-narrow: 1 test file run, 1 removed, 0 source files fell back', 'kept    a.test.js: test file changed', 'removed old.test.js: did not execute x in src/b.js'],
+  })
+  const { selection } = analyze(repos).stats.hono
+  assert.equal(selection.baseline, 2)
+  assert.equal(selection.shares['no gain'], 2)
+})
+
+test('fallback reasons are counted once per changed file, with and without details', () => {
+  const repos = three()
+  Object.assign(repos.hono.replay.find((r) => r.mode === 'narrow'), {
+    decisions: [
+      'kept    a.test.js: src/a.js: functions added, removed, renamed or reordered (x added)',
+      'kept    b.test.js: configuration, setup files, dependencies or Vitest version changed',
+      'kept    c.test.js: configuration, setup files, dependencies or Vitest version changed',
+    ],
+  })
+  assert.deepEqual(analyze(repos).stats.hono.selection.reasons, {
+    'functions added, removed, renamed or reordered': 1,
+    'configuration, setup files, dependencies or Vitest version changed': 1,
+  })
 })
 
 test('hidden failures are classed', async () => {
