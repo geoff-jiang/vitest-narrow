@@ -1,4 +1,5 @@
 {
   "full": ["vitest", "run"],
-  "recorded": ["vitest", "run", "--since-last-run"]
+  "recorded": ["vitest", "run", "--since-last-run"],
+  "narrow": ["node", "node_modules/vitest-narrow/bin.js", "--explain"]
 }

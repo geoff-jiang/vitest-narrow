@@ -28,13 +28,14 @@ Source means `.js`, `.ts`, `.jsx`, `.tsx` and their `c` and `m` forms, excluding
 
 All three run Vitest 5.1.2.
 
-- **hono:** an extra config, `vitest.replay.config.ts` (in `repos.mjs`).
+- **All:** settings and the JSON reporter go in the config file, because `vitest-narrow` takes no Vitest options. The tool is copied into `node_modules`.
+- **hono:** `vitest.config.ts` is replaced (in `repos.mjs`): `src/` tests only, coverage off.
 - **query:** `packages/react-query` only, with type checking and coverage off.
 - **msw:** `node` project only. **`test/support/alias.ts` is rewritten so tests import `src/` instead of the built `lib/` bundle.** As shipped, a source edit selects no tests. State this with any msw result. `lib/vite` is still built, because the Vitest config imports it.
 
 ## Modes
 
-`modes.json` maps a mode name to a command. Add an entry to add a mode. The command runs in the package directory with `node_modules/.bin` on `PATH`, and gets the repo's arguments and Vitest's JSON reporter flags appended.
+`modes.json` maps a mode name to a command. Add an entry to add a mode. The command runs in the package directory with `node_modules/.bin` on `PATH`, and `REPLAY_REPORT` says where the JSON report goes. Commit changes to the tool before measuring: each row records the commit in `versions.tool`.
 
 Each mode has its own checkout, so its own Vitest cache and recordings. The order rotates at each commit. Add a mode before starting a replay: one added afterwards runs on its own, not alternating with the others.
 

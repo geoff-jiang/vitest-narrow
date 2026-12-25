@@ -5,7 +5,7 @@ import os from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, mirror } from './commits.mjs'
-import { REPOS, VITEST, WORK } from './repos.mjs'
+import { installTool, REPOS, VITEST, WORK } from './repos.mjs'
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
@@ -87,7 +87,8 @@ class Checkout {
     if (restore.length) git(this.root, 'checkout', '-q', '--', ...restore)
     git(this.root, 'checkout', '-q', '--detach', ...(from ? [] : ['--force']), sha)
     if (reinstall) this.install()
-    this.repo.overlay?.(this.root)
+    this.repo.overlay(this.root)
+    installTool(this.pkg)
     this.build(changed)
     restoreTimes(saved)
     this.save({ commit: sha, advancing: false })
@@ -137,8 +138,9 @@ async function run(checkout, command, logFile) {
   const times = `${logFile}.times`
   fs.rmSync(report, { force: true })
   fs.rmSync(times, { force: true })
-  const [bin, ...args] = [...command, ...checkout.repo.args, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`]
+  const [bin, ...args] = command
   const env = childEnv([join(checkout.pkg, 'node_modules/.bin'), join(checkout.root, 'node_modules/.bin')])
+  env.REPLAY_REPORT = report
   const fd = fs.openSync(logFile, 'w')
   const loadBefore = os.loadavg()[0]
   const started = performance.now()
@@ -155,10 +157,12 @@ async function run(checkout, command, logFile) {
     loadAfter: os.loadavg()[0],
     exitCode,
   }
-  if (fs.existsSync(report)) return { ...measured, ...parseReport(readJson(report), fs.realpathSync(checkout.root)) }
   const output = fs.readFileSync(logFile, 'utf8')
+  const decisions = output.split('\n').filter((line) => /^(vitest-narrow: |kept    |removed )/.test(line))
+  if (decisions.length) measured.decisions = decisions
+  if (fs.existsSync(report)) return { ...measured, ...parseReport(readJson(report), fs.realpathSync(checkout.root)) }
   // Vitest writes no report when it selects nothing.
-  if (exitCode === 0 && output.includes('No test files found')) {
+  if (exitCode === 0 && /No (affected )?test files found|^vitest-narrow: 0 test files run/m.test(output)) {
     return { ...measured, filesRun: [], filesFailed: [], testsPassed: 0, testsFailed: 0 }
   }
   return { ...measured, error: `no test report: ${output.slice(-2000)}` }
@@ -211,7 +215,7 @@ async function main() {
     const full = {
       repo: name,
       ...row,
-      versions: { node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
+      versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
       machine,
       at: new Date().toISOString(),
     }
