@@ -185,7 +185,7 @@ async function main() {
     console.log(`clean run ${cleanRuns.length}: ${elapsedSec.toFixed(1)}s, failed: ${filesFailed.join(' ') || 'none'}`)
   }
   const flaky = new Set(cleanRuns.flatMap((r) => r.filesFailed))
-  const limitSec = Math.max(120, Math.ceil(5 * Math.max(...cleanRuns.map((r) => r.elapsedSec))))
+  const limitSec = Math.max(300, Math.ceil(10 * Math.max(...cleanRuns.map((r) => r.elapsedSec))))
 
   const { parseAst } = await import(pathToFileURL(createRequire(join(pkg, 'package.json')).resolve('vitest/node')))
   const files = git(root, 'ls-files').split('\n').filter((f) => isSource(f, repo.source))
