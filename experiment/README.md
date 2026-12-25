@@ -1,10 +1,20 @@
-# Replay
+# Experiment
 
-Replays real commits of hono, TanStack `react-query` and msw's Node suite, and records how long each Vitest mode takes at each one. Needs Node 22 or later (including `npx`), git, network access and a POSIX `/bin/sh`. Tried on Linux (WSL) only; macOS is untested.
+```sh
+node experiment/run.mjs          # everything below, then the results page; run it again to resume
+node experiment/run.mjs --trial  # 2 commits, 3 bugs and 3 edits per repo, in $REPLAY_WORK/trial
+```
+
+It runs one step at a time: three rounds of the replay for each repo, the safety check, the single-function edits, and the report. It needs the bug sets in `data/`. A step that fails is listed at the end and the others still run.
+
+## Replay
+
+Replays real commits of hono, TanStack `react-query` and msw's Node suite, and records how long each Vitest mode takes at each one. Needs Node 22 or later (including `npx`), git, network access and a POSIX `/bin/sh`. Tried on Linux and macOS.
 
 ```sh
 node experiment/replay.mjs hono              # or query, msw
 node experiment/replay.mjs hono --commits 3  # trial: the oldest 3 commits
+node experiment/replay.mjs hono --round 2    # time every commit again, in checkouts of its own
 node --test experiment/check.mjs
 ```
 
@@ -37,7 +47,7 @@ All three run Vitest 5.1.2.
 
 `modes.json` maps a mode name to a command. Add an entry to add a mode. The command runs in the package directory with `node_modules/.bin` on `PATH`, and `REPLAY_REPORT` says where the JSON report goes. Commit changes to the tool before measuring: each row records the commit in `versions.tool`.
 
-Each mode has its own checkout, so its own Vitest cache and recordings. The order rotates at each commit. Add a mode before starting a replay: one added afterwards runs on its own, not alternating with the others.
+Each mode has its own checkout, so its own Vitest cache and recordings. The order rotates at each commit and round. The report takes the median of the rounds. Add a mode before starting a replay: one added afterwards runs on its own, not alternating with the others.
 
 ## Rows
 
@@ -80,3 +90,29 @@ Injects one fault at a time into the source at the pinned head and runs the full
 `data/<repo>.bugs.jsonl` has one row per tried bug. `file` and `failed` are relative to the repo root, `start` and `end` are character offsets into the unchanged file, and `elapsedSec` includes the rerun. `data/bugs.json` has the counts, clean runs, versions and machine for each repo.
 
 The built `lib/vite` of msw is not rebuilt for a bug, so tests that only reach `src/vite/` through the build cannot catch one.
+
+## Safety
+
+```sh
+node experiment/safety.mjs hono              # or query, msw
+node experiment/safety.mjs hono --limit 3    # trial: the first 3 caught bugs
+```
+
+Runs `vitest-narrow` once with each caught bug in place, always starting from the recordings of one clean run. A test file that the bug fails but that did not run is one of:
+
+- `confirmed miss`: it was in Vitest's selection, was removed, and fails 3 reruns out of 3 with the bug in place.
+- `unrepeatable`: the same, but at least one rerun passed.
+- `vitest skipped`: Vitest's own selection did not have it.
+- `flaky`: it also fails without a bug (`flakyFiles` in `data/bugs.json`).
+
+A run is stopped after the bug set's time limit (`timeoutSec`). A stopped rerun counts as a failure; a stopped `vitest-narrow` run is a row with an `error`, and running the command again tries it once more. Rows go to `results/<repo>.safety.jsonl`.
+
+## Single-function edits
+
+`node experiment/single.mjs hono` adds a statement that does nothing to one function at a time, for 30 functions of the bug set chosen by hash, and times recorded mode and `vitest-narrow` on each. This is the best case for narrowing. It also times a first run of each mode from an empty cache, 3 times, which is what recording costs. Rows go to `results/<repo>.single.jsonl`.
+
+## Report
+
+`node experiment/report.mjs [dir]` turns `dir/results/` into `dir/RESULTS.md`, with the pass bar from the spec. `dir` defaults to the work directory. `node --test experiment/check-report.mjs` checks the calculation on made-up data.
+
+`REPLAY_DATA` points the safety check, the single edits and the report at another folder of bug sets instead of `data/`.
