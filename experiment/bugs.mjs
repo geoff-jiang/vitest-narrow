@@ -6,7 +6,7 @@ import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { git, isSource } from './commits.mjs'
-import { Checkout, describeMachine, lock, packageManager, run, vitestVersion } from './replay.mjs'
+import { Checkout, describeMachine, lock, packageManager, readRows, run, vitestVersion } from './replay.mjs'
 import { REPOS, WORK } from './repos.mjs'
 
 export const SEED = 'vitest-narrow-bugs-1'
@@ -124,8 +124,6 @@ export function inject(path, site) {
   return () => fs.writeFileSync(path, saved)
 }
 
-const readLines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
-
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { caught: { type: 'string', default: '100' } } })
   const [name] = positionals
@@ -158,7 +156,7 @@ async function main() {
   const summaryFile = join(data, 'bugs.json')
   const summaries = fs.existsSync(summaryFile) ? JSON.parse(fs.readFileSync(summaryFile, 'utf8')) : {}
   const results = join(data, `${name}.bugs.jsonl`)
-  const rows = readLines(results)
+  const rows = readRows(results)
   const previous = summaries[name]?.commit === repo.head && summaries[name].ruleVersion === RULE_VERSION ? summaries[name] : undefined
   if (rows.length && !previous) throw new Error(`${results} is from another head or rule; delete it to start over`)
 

@@ -1,4 +1,4 @@
-// node experiment/replay.mjs <hono|query|msw> [--commits N]
+// node experiment/replay.mjs <hono|query|msw> [--commits N] [--round N]
 import { execFileSync, spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import os from 'node:os'
@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { git, mirror } from './commits.mjs'
 import { installTool, REPOS, VITEST, WORK } from './repos.mjs'
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
 class UnchangedTreeError extends Error {}
 
@@ -43,6 +43,16 @@ export function vitestVersion(dir) {
 }
 
 export const packageManager = (root) => readJson(join(root, 'package.json')).packageManager.split('+')[0]
+
+export const readRows = (file) =>
+  fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
+
+// what every row of raw data says about where it came from
+export const context = (checkout) => ({
+  versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
+  machine: describeMachine(),
+  at: new Date().toISOString(),
+})
 
 function pnpm(root, args, log) {
   const fd = fs.openSync(log, 'a')
@@ -127,6 +137,25 @@ function restoreTimes(saved) {
   }
 }
 
+// Vite's cache holds the records and recordings, the other one Vitest's transformed modules.
+export const cacheDirs = (checkout) =>
+  [...new Set([checkout.pkg, checkout.root])].flatMap((dir) => ['node_modules/.vite', 'node_modules/.vitest-cache'].map((c) => join(dir, c)))
+
+// `cp -p`, because Node's copy functions round modification times, which Vitest compares.
+function copy(from, to) {
+  fs.rmSync(to, { recursive: true, force: true })
+  if (fs.existsSync(from)) execFileSync('cp', ['-Rp', from, to])
+}
+
+export function saveCaches(checkout) {
+  fs.mkdirSync(`${checkout.root}.cache`, { recursive: true })
+  cacheDirs(checkout).forEach((dir, i) => copy(dir, join(`${checkout.root}.cache`, String(i))))
+}
+
+export function restoreCaches(checkout) {
+  cacheDirs(checkout).forEach((dir, i) => copy(join(`${checkout.root}.cache`, String(i)), dir))
+}
+
 // The shell's `times` gives the CPU of its children and their waited children, on Linux and macOS.
 export const MEASURE = 'out=$1; shift; "$@"; rc=$?; times > "$out"; exit $rc'
 
@@ -152,10 +181,16 @@ export async function run(checkout, command, logFile, signal) {
   const started = performance.now()
   const exitCode = await new Promise((resolve, reject) => {
     const child = spawn('/bin/sh', ['-c', MEASURE, 'sh', times, bin, ...args], { cwd: checkout.pkg, env, stdio: ['ignore', fd, fd], detached: !!signal })
-    const kill = () => process.kill(-child.pid, 'SIGKILL')
+    const kill = () => {
+      try {
+        process.kill(-child.pid, 'SIGKILL')
+      } catch {} // it has just ended
+    }
     signal?.addEventListener('abort', kill)
+    if (signal) process.on('exit', kill)
     child.on('error', reject).on('exit', (code, killed) => {
       signal?.removeEventListener('abort', kill)
+      process.off('exit', kill)
       resolve(code ?? killed)
     })
   })
@@ -199,19 +234,31 @@ export function lock() {
   process.on('exit', () => fs.rmSync(file, { force: true }))
 }
 
+// a container's own limit, which `os` does not see
+function memoryLimit() {
+  try {
+    return Number(fs.readFileSync('/sys/fs/cgroup/memory.max', 'utf8')) || Infinity
+  } catch {
+    return Infinity
+  }
+}
+
 export const describeMachine = () => ({
   platform: os.platform(),
   release: os.release(),
   cpu: os.cpus()[0].model,
-  cores: os.cpus().length,
-  memoryGb: Math.round(os.totalmem() / 2 ** 30),
+  // what this process may use, which in a container is less than the host has
+  cores: os.availableParallelism(),
+  hostCores: os.cpus().length,
+  memoryGb: Math.round(Math.min(os.totalmem(), memoryLimit()) / 2 ** 30),
 })
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { commits: { type: 'string' } } })
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { commits: { type: 'string' }, round: { type: 'string' } } })
+  const round = Number(values.round ?? 1)
   const [name] = positionals
   const repo = REPOS[name]
-  if (!repo) throw new Error(`usage: replay.mjs <${Object.keys(REPOS).join('|')}> [--commits N]`)
+  if (!repo || !(round >= 1)) throw new Error(`usage: replay.mjs <${Object.keys(REPOS).join('|')}> [--commits N] [--round N]`)
   const modes = Object.entries(readJson(new URL('modes.json', import.meta.url)))
   const series = readJson(new URL('commits.json', import.meta.url))[name]
   if (series.head !== repo.head) throw new Error('commits.json is for a different head; run commits.mjs')
@@ -221,17 +268,10 @@ async function main() {
   fs.mkdirSync(join(WORK, 'results'), { recursive: true })
   lock()
   const results = join(WORK, 'results', `${name}.jsonl`)
-  const rows = fs.existsSync(results) ? fs.readFileSync(results, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
-  const machine = describeMachine()
+  const rows = readRows(results)
 
   const record = (checkout, row) => {
-    const full = {
-      repo: name,
-      ...row,
-      versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
-      machine,
-      at: new Date().toISOString(),
-    }
+    const full = { repo: name, round, ...row, ...context(checkout) }
     fs.appendFileSync(results, JSON.stringify(full) + '\n')
     rows.push(full)
     const summary = full.error
@@ -240,7 +280,8 @@ async function main() {
     console.log(`${full.kind} ${full.commit.slice(0, 7)} ${full.mode}: ${summary}`)
     return full
   }
-  const log = (kind, sha, mode) => join(WORK, 'logs', name, `${kind}-${sha.slice(0, 7)}-${mode}.log`)
+  const label = (mode) => (round === 1 ? mode : `${mode}-r${round}`)
+  const log = (kind, sha, mode) => join(WORK, 'logs', name, `${kind}-${sha.slice(0, 7)}-${label(mode)}.log`)
   // Reapplying the overlay over an unchanged tree must select nothing but earlier failures.
   const checkUnchanged = async (checkout, mode, command, seed) => {
     const sha = seed.commit
@@ -263,12 +304,12 @@ async function main() {
   }
 
   for (const [step, { sha }] of commits.entries()) {
-    const order = modes.map((_, i) => modes[(i + step) % modes.length])
-    const pending = order.filter(([mode]) => !rows.some((r) => r.kind === 'timed' && r.commit === sha && r.mode === mode))
+    const order = modes.map((_, i) => modes[(i + step + round - 1) % modes.length])
+    const pending = order.filter(([mode]) => !rows.some((r) => r.kind === 'timed' && r.commit === sha && r.mode === mode && (r.round ?? 1) === round))
     const ready = []
     // Checkouts, installs and seeding all finish before the first timed run of the step.
     for (const [mode, command] of pending) {
-      const checkout = new Checkout(name, mode)
+      const checkout = new Checkout(name, label(mode))
       const position = order.findIndex(([m]) => m === mode)
       // Untimed first run, so the mode has records from the previous commit. If that commit
       // cannot run, this one is timed without records and marked `unseeded`.
@@ -296,12 +337,8 @@ async function main() {
     const unchecked = []
     for (const { checkout, mode, command, position } of ready) {
       // An interrupted run may have updated the recordings without saving a row.
-      const cache = join(checkout.pkg, 'node_modules/.vite')
-      const backup = `${cache}-before`
-      if (checkout.state.running === sha) fs.rmSync(cache, { recursive: true, force: true })
-      else fs.rmSync(backup, { recursive: true, force: true })
-      const from = checkout.state.running === sha ? [backup, cache] : [cache, backup]
-      if (fs.existsSync(from[0])) fs.cpSync(...from, { recursive: true, preserveTimestamps: true })
+      if (checkout.state.running === sha) restoreCaches(checkout)
+      else saveCaches(checkout)
       checkout.save({ running: sha })
       const unseeded = checkout.state.seeded ? {} : { unseeded: true }
       const result = await run(checkout, command, log('timed', sha, mode))
