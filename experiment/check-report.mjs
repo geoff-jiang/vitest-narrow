@@ -91,7 +91,7 @@ test('commits that did not run in both modes are listed and left out; repeats us
   assert.deepEqual(verdicts(repos), ['pass', 'incomplete', 'incomplete'])
   for (const row of replay.filter((r) => r.commit === 'bbbbbbb')) row.error = 'no test report: boom'
   assert.deepEqual(verdicts(repos), ['pass', 'pass', 'pass'])
-  assert.match(page(repos), /bbbbbbb \| narrow \| 1 \| could not run: no test report: boom \| left out/)
+  assert.match(page(repos), /bbbbbbb \| full, recorded, narrow \| 1 \| could not run: no test report: boom \| left out/)
 })
 
 test('decisions become selection figures', () => {

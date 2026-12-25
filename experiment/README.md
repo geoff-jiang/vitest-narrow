@@ -45,7 +45,7 @@ All three run Vitest 5.1.2.
 
 ## Modes
 
-`modes.json` maps a mode name to a command. Add an entry to add a mode. The command runs in the package directory with `node_modules/.bin` on `PATH`, and `REPLAY_REPORT` says where the JSON report goes. Commit changes to the tool before measuring: each row records the commit in `versions.tool`.
+`modes.json` maps a mode name to a command. Add an entry to add a mode. The command runs in the package directory with `node_modules/.bin` on `PATH`, and `REPLAY_REPORT` says where the JSON report goes. Commit changes to the tool before measuring: each row records the commit in `versions.tool`. `versions.toolHash` identifies the tool's files themselves. A run stops if they change while it is going, and will not add to rows that another version measured.
 
 Each mode has its own checkout, so its own Vitest cache and recordings. The order rotates at each commit and round. The report takes the median of the rounds. Add a mode before starting a replay: one added afterwards runs on its own, not alternating with the others.
 

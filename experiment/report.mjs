@@ -24,7 +24,8 @@ The commits, the bug rule and the pass bar were fixed before any result. The too
 
 - \`bcf96a1\`: a version bump or a pnpm reinstall no longer discards recordings. Found on query.
 - \`9ebb588\`: recording no longer goes through V8's debugger. On msw, recording added 43% CPU time before and 19% after.
-- \`54b7d48\`, \`eea749b\`: source files that Vitest will not compile again are no longer compiled to decide what to run. Found on hono, where that took 1 to 2.5 s with nothing changed.`
+- \`54b7d48\`, \`eea749b\`: source files that Vitest will not compile again are no longer compiled to decide what to run. Found on hono, where that took 1 to 2.5 s with nothing changed.
+- Two reviews of the code, not the experiment, found ways to miss a failure, and both are fixed. A complete earlier run of this experiment, before the second fix, measured hono 4.0% slower, query 1.1% faster and msw 10.2% slower than recorded mode, with no confirmed Miss over 300 bugs. Everything was then run again.`
 
 const sum = (values) => values.reduce((a, b) => a + b, 0)
 
@@ -36,6 +37,18 @@ export function median(values) {
 
 const cpu = (row) => row.cpuUserSec + row.cpuSystemSec
 const timing = (rows) => (rows.length ? { elapsed: median(rows.map((r) => r.elapsedSec)), cpu: median(rows.map(cpu)) } : undefined)
+
+// one entry per commit and reason, with the modes and rounds it happened in
+function grouped(left) {
+  const groups = new Map()
+  for (const { mode, round, ...rest } of left) {
+    const key = JSON.stringify([rest.sha, rest.why.replace(/, see .*/, '')])
+    if (!groups.has(key)) groups.set(key, { ...rest, why: rest.why.replace(/, see .*/, ''), modes: new Set(), rounds: new Set() })
+    groups.get(key).modes.add(mode)
+    groups.get(key).rounds.add(round)
+  }
+  return [...groups.values()].map((g) => ({ ...g, modes: [...g.modes], rounds: [...g.rounds].sort() }))
+}
 
 function speed({ commits, replay }) {
   const timed = replay.filter((r) => r.kind === 'timed')
@@ -68,13 +81,20 @@ function speed({ commits, replay }) {
     }
   }
   const recorded = compare('recorded')
+  // each round by itself, over the commits that count, to show how far the rounds agree
+  const rounds = unique(timed.map((r) => r.round ?? 1)).sort().map((round) => {
+    const total = (mode) =>
+      sum(timed.filter((r) => (r.round ?? 1) === round && r.mode === mode && !r.error && !r.unseeded).map((r) => r.elapsedSec))
+    return total('narrow') / total('recorded') - 1
+  })
   const missing = perCommit.filter((c) => !c.full.attempted || !c.recorded.attempted || !c.narrow.attempted).length
   // a commit that only one mode could run says something about that mode, so leaving it out would not be fair
   const oneSided = perCommit.filter((c) => (c.recorded.elapsed === undefined) !== (c.narrow.elapsed === undefined)).map((c) => c.sha)
   return {
     recorded,
     full: compare('full'),
-    left,
+    rounds,
+    left: grouped(left),
     missing,
     oneSided,
     complete: !missing && !oneSided.length && recorded.commits > 0,
@@ -145,6 +165,7 @@ function singles({ single }) {
     cpu: { other: total(0, cpu), narrow: total(1, cpu) },
     files: { other: total(0, (r) => r.filesRun.length), narrow: total(1, (r) => r.filesRun.length) },
     saved: median(pairs.map(([a, b]) => a.elapsedSec - b.elapsedSec)),
+    slower: pairs.filter(([a, b]) => b.elapsedSec > a.elapsedSec).length,
   }
 }
 
@@ -198,6 +219,14 @@ const bytes = (value) => (value === undefined ? '–' : `${(value / 1024).toFixe
 const change = (other, narrow) => (other ? `${percent(Math.abs(1 - narrow / other))} ${narrow > other ? 'slower' : 'less'}` : '–')
 const unique = (values) => [...new Set(values.filter((v) => v !== undefined))]
 
+function quiet(loads, rows) {
+  const cores = Math.min(...rows.map((r) => r.machine?.cores ?? Infinity))
+  if (!loads.length || !Number.isFinite(cores)) return '–'
+  if (Math.max(...loads) <= cores) return 'yes'
+  const shared = rows.some((r) => r.machine?.hostCores > r.machine?.cores)
+  return `no, which departs from the spec: the load went above the ${cores} cores available${shared ? '. It counts everything on the host, which other work shared' : ''}. Compare the rounds below`
+}
+
 function section(name, data, s) {
   const { speed, selection, cost, single, safety } = s
   const rows = [...data.replay, ...data.safety, ...data.single]
@@ -227,8 +256,8 @@ function section(name, data, s) {
           'Runs that could not run, were unseeded, or had failed tests:',
           '',
           table(
-            ['Commit', 'Mode', 'Round', 'Why', 'In totals'],
-            speed.left.map((l) => [l.sha.slice(0, 7), l.mode, l.round, l.why.replaceAll('|', '\\|'), l.counted ? 'yes' : 'left out']),
+            ['Commit', 'Modes', 'Rounds', 'Why', 'In totals'],
+            speed.left.map((l) => [l.sha.slice(0, 7), l.modes.join(', '), l.rounds.join(', '), l.why.replaceAll('|', '\\|'), l.counted ? 'yes' : 'left out']),
           ),
         ].join('\n')
       : 'No run was left out or had failed tests.',
@@ -282,8 +311,8 @@ function section(name, data, s) {
     'A harmless statement added inside one function, at the pinned head. This is the most favourable edit for narrowing and is not part of the pass bar.',
     single.edits
       ? table(
-          ['Edits', 'Recorded mode elapsed (CPU)', '`vitest-narrow` elapsed (CPU)', 'Elapsed', 'Median saved', 'Test files run'],
-          [[single.edits, `${sec(single.elapsed.other)} (${sec(single.cpu.other)})`, `${sec(single.elapsed.narrow)} (${sec(single.cpu.narrow)})`, change(single.elapsed.other, single.elapsed.narrow), sec(single.saved), `${single.files.narrow} of ${single.files.other}`]],
+          ['Edits', 'Recorded mode elapsed (CPU)', '`vitest-narrow` elapsed (CPU)', 'Elapsed', 'Median saved', 'Edits that got slower', 'Test files run'],
+          [[single.edits, `${sec(single.elapsed.other)} (${sec(single.cpu.other)})`, `${sec(single.elapsed.narrow)} (${sec(single.cpu.narrow)})`, change(single.elapsed.other, single.elapsed.narrow), sec(single.saved), `${single.slower} of ${single.edits}`, `${single.files.narrow} of ${single.files.other}`]],
         )
       : 'Not measured.',
   )
@@ -301,6 +330,8 @@ function section(name, data, s) {
         ['Versions', `Node ${versions('node')}, Vitest ${versions('vitest')}, ${versions('packageManager')}; vitest-narrow at ${versions('tool')}`],
         ['Machine', unique(rows.map((r) => r.machine && `${r.machine.cpu}, ${r.machine.cores} cores, ${r.machine.memoryGb} GB, ${r.machine.platform} ${r.machine.release}`)).join('; ') || '–'],
         ['1-minute load', loads.length ? `${Math.min(...loads).toFixed(1)} to ${Math.max(...loads).toFixed(1)}` : '–'],
+        ['Quiet machine', quiet(loads, rows)],
+        ['Each round alone', speed.rounds.map((r) => `${percent(Math.abs(r))} ${r > 0 ? 'slower' : 'less'}`).join(', ') || '–'],
         ['Runs', `${count('timed')} timed in ${rounds} round(s), ${count('bug')} bug rows, ${count('single')} single-edit, ${count('cost')} cost`],
         ['Changes to the repo', `Vitest 5.1.2; settings and the JSON reporter are in the config file. ${CHANGES[name] ?? ''}`],
         ['Bug set', data.summary ? `seed ${data.summary.seed}, rule ${data.summary.ruleVersion}` : '–'],

@@ -179,6 +179,33 @@ test('a file added under import.meta.glob changes its unedited importer', () => 
   assert.equal(result.status, 1)
 })
 
+// neither has a recording of its functions
+for (const [what, file, request] of [
+  ['that is not JavaScript', 'src/all.box', './src/all.box'],
+  ['that is imported with a query', 'src/all.js', './src/all.js?v=1'],
+]) {
+  test(`a file added under import.meta.glob changes its unedited importer ${what}`, () => {
+    const p = project({
+      'vitest.config.js': "export default { plugins: [{ name: 'box', enforce: 'pre', transform: (code, id) => id.endsWith('.box') ? { code, map: null } : undefined }] }\n",
+      [file]: "const all = import.meta.glob('./plugins/*.js', { eager: true })\nexport const count = () => Object.keys(all).length\n",
+      'src/plugins/one.js': 'export default 1\n',
+      'src/b.js': 'export function b() {\n  return 1\n}\n',
+      'a.test.js': spec('a', `import { count } from '${request}'\nimport './src/b.js'`, 'expect(count()).toBe(1)'),
+      'b.test.js': spec('b', "import { b } from './src/b.js'", 'b()'),
+    })
+    assert.deepEqual(p.run().ran, ['a', 'b'])
+    // the same code as before is still enough to remove it
+    p.edit('src/b.js', 'return 1', 'return 2')
+    const narrowed = p.run('--explain')
+    assert.deepEqual(narrowed.ran, ['b'], narrowed.out)
+    p.write('src/plugins/two.js', 'export default 2\n')
+    p.edit('src/b.js', 'return 2', 'return 3')
+    const result = p.run('--explain')
+    assert.deepEqual(result.ran, ['a', 'b'], result.out)
+    assert.equal(result.status, 1)
+  })
+}
+
 test('a file added where a dynamic import with a template looks changes its unedited importer', () => {
   const p = project({
     'src/load.js': 'export const load = (name) => import(`./plugins/${name}.js`)\n',

@@ -60,12 +60,17 @@ export function resumeRows(file) {
   return rows
 }
 
+const TOOL_HASH = toolHash()
+
 // what every row of raw data says about where it came from
-export const context = (checkout) => ({
-  versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), toolHash: toolHash(), node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
-  machine: describeMachine(),
-  at: new Date().toISOString(),
-})
+export function context(checkout) {
+  if (toolHash() !== TOOL_HASH) throw new Error('the tool was edited during the run, so it is unclear what was measured')
+  return {
+    versions: { tool: git(import.meta.dirname, 'rev-parse', '--short', 'HEAD'), toolHash: TOOL_HASH, node: process.versions.node, vitest: vitestVersion(checkout.pkg), packageManager: packageManager(checkout.root) },
+    machine: describeMachine(),
+    at: new Date().toISOString(),
+  }
+}
 
 function pnpm(root, args, log) {
   const fd = fs.openSync(log, 'a')
@@ -77,7 +82,7 @@ function pnpm(root, args, log) {
       stdio: ['ignore', fd, fd],
     })
   } catch {
-    throw new Error(`pnpm ${args.join(' ')} failed, see ${log}`)
+    throw new Error(`pnpm ${args.join(' ')} failed, see ${relative(WORK, log)}`)
   } finally {
     fs.closeSync(fd)
   }

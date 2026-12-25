@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { basename, dirname, join, matchesGlob, relative, resolve } from 'node:path'
 import { compare, executed, sha, stripSourceMap, summarize, version } from './source.js'
 
-const FORMAT = 5
+const FORMAT = 6
 const SETUP = join(import.meta.dirname, 'setup.js')
 // what this tool adds to every test file
 const OWN = [SETUP, join(import.meta.dirname, 'strip.js')]
@@ -183,16 +183,16 @@ export class Evidence {
     return recording.layout !== null && recording.layout === this.layout(Object.keys(recording.deps))
   }
 
-  // The name of the code that Vitest has in its module cache for `file` as it is now, and will run instead of compiling
-  // it. Null if it will compile it: the cache is off or was cleared, or a glob import or a plugin rules it out.
-  storedCode(project, environment, file) {
-    const id = `${project.name}\0${environment}\0${file}`
+  // The name of the code that Vitest has in its module cache for `module`, a file or a file with a query, as it is now,
+  // and will run instead of compiling it. Null if it will compile it: the cache is off or was cleared, or a glob import or a plugin rules it out.
+  storedCode(project, environment, module) {
+    const id = `${project.name}\0${environment}\0${module}`
     if (!this.stored.has(id)) {
       let path = null
       try {
         const { config } = project
         const env = project.vite.environments[environment]
-        if (config.fsModuleCache === true) path = this.vitest.cache._modules.generateCachePath(config, env, file, readFileSync(file, 'utf8'))
+        if (config.fsModuleCache === true) path = this.vitest.cache._modules.generateCachePath(config, env, module, readFileSync(module.split('?')[0], 'utf8'))
       } catch {}
       this.stored.set(id, path && existsSync(path) ? basename(path) : null)
     }
@@ -215,9 +215,38 @@ export class Evidence {
     return this.current.get(id)
   }
 
+  // What the modules of a file without a recording of its functions compiled to: `[module, hash, name in Vitest's cache]`.
+  // The hash is null if what ran is not what the module compiles to now, so that no comparison can clear it.
+  async compiled(spec, environment, file, scripts) {
+    if (scripts.length && scripts.every(({ native }) => native)) return []
+    const ran = new Map(scripts.map(({ path, hash }) => [path, hash]))
+    if (!ran.size) ran.set(file, undefined)
+    return Promise.all(
+      [...ran].map(async ([module, executed]) => {
+        const hash = await this.hashOfCode(spec, environment, module)
+        return [module, executed === undefined || executed === hash ? hash : null, this.storedCode(spec.project, environment, module)]
+      }),
+    )
+  }
+
+  // 'none' for a file that does not compile, such as a binary one
+  hashOfCode(spec, environment, module) {
+    return this.compile(spec, environment, module).then(
+      ({ hash }) => hash,
+      () => 'none',
+    )
+  }
+
+  async sameCode(spec, environment, { codes }, settled) {
+    for (const [module, hash, stored] of codes) {
+      if (hash && stored && settled && this.storedCode(spec.project, environment, module) === stored) continue
+      if (!hash || (await this.hashOfCode(spec, environment, module)) !== hash) return false
+    }
+    return true
+  }
+
   // Whether `file`, with the same bytes, has to be compiled to know that it still compiles to the same.
   recompiles(spec, environment, file, recorded, settled) {
-    if (!recorded.version) return false
     const stored = settled && this.storedCode(spec.project, environment, file)
     return !stored || !this.versions[recorded.version].stored.includes(stored)
   }
@@ -225,7 +254,12 @@ export class Evidence {
   // what differs in `file` since `recorded`, transformed the way the test file executed it
   async change(spec, environment, file, recorded, settled) {
     // same bytes can still compile differently (`import.meta.glob`, resolution), so compare those too
-    if (this.hash(file) === recorded.hash && !this.recompiles(spec, environment, file, recorded, settled)) return { changed: [] }
+    if (this.hash(file) === recorded.hash) {
+      const same = recorded.version
+        ? !this.recompiles(spec, environment, file, recorded, settled)
+        : await this.sameCode(spec, environment, recorded, settled)
+      if (same) return { changed: [] }
+    }
     if (!SCRIPT.test(file)) return { fallback: 'not a JavaScript or TypeScript file' }
     if (!recorded.version) return { fallback: 'no recording of its functions' }
     try {
@@ -338,6 +372,7 @@ export class Evidence {
     this.listed.clear()
     this.listings.clear()
     this.stored.clear()
+    this.current.clear()
     for (const spec of specs) {
       const key = this.key(spec)
       const module = spec.testModule
@@ -381,6 +416,11 @@ export class Evidence {
         recorded.version = versionId
         recorded.ran = [...new Set(scripts.flatMap(({ ran }) => executed(summary.functions, ran)))]
         this.versions[recorded.version] = stored
+      }
+      // every other file is compared by what its modules compile to
+      for (const [file, recorded] of Object.entries(deps)) {
+        if (recorded.version || !recorded.hash) continue
+        recorded.codes = await this.compiled(spec, environment, file, report.scripts.filter((s) => s.path.split('?')[0] === file))
       }
       this.tests[key] = {
         vitest: this.vitest.version,

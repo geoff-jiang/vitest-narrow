@@ -63,7 +63,8 @@ aroundAll(async (runFile) => {
       found = start === undefined ? { code: scriptSource, start: 0 } : { code: scriptSource.slice(start, -SUFFIX.length), start }
     }
     const ran = functions.map((f) => f.ranges[0]).filter((r) => r.count > 0).map((r) => [r.startOffset - found.start, r.endOffset - found.start])
-    scripts.push({ path, hash: createHash('sha1').update(stripSourceMap(found.code)).digest('base64'), ran })
+    // Node runs a file as it is on disk, so its bytes say all about it
+    scripts.push({ path, native: startOf(path) === undefined, hash: createHash('sha1').update(stripSourceMap(found.code)).digest('base64'), ran })
   }
   session.disconnect()
   const { filepath, config } = worker
