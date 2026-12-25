@@ -122,12 +122,15 @@ test('every other change keeps every file that loads the changed file', () => {
   const p = math()
   p.write('src/other.js', 'export function one() {\n  return 1\n}\n')
   p.write('one.test.js', spec('one', "import { one } from './src/other.js'", 'expect(one()).toBe(1)'))
+  p.edit('src/math.js', 'export function add', '{ function twin() { return 1 /* twin */ } }\n{ function twin() { return 2 } }\nexport function add')
   p.run()
   const loaders = ['add', 'mul']
   const changes = {
     'top-level code': () => p.edit('src/math.js', 'export function add', 'export const zero = 0\nexport function add'),
     'a parameter default': () => p.edit('src/math.js', 'unused(a)', 'unused(a = 1)'),
     'a renamed function': () => p.edit('src/math.js', 'function unused', 'function spare'),
+    'a callback outside any named function': () => p.edit('src/math.js', 'export function add', ';[1].forEach((x) => x)\nexport function add'),
+    'a function body that shares its name': () => p.edit('src/math.js', 'return 1 /* twin */', 'return 3'),
     'an import': () => p.edit('src/math.js', 'export const zero', "import './side.js'\nexport const zero"),
   }
   p.write('src/side.js', 'globalThis.side = 1\n')
