@@ -1,6 +1,6 @@
 // Writes commits.json: the commits each repo is replayed over.
 import { execFileSync } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { REPOS, WORK } from './repos.mjs'
 
@@ -40,7 +40,7 @@ function choose(dir, { head, source }) {
   return { head, start: chosen[0].parent, commits: chosen.map(({ parent, ...commit }) => commit) }
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (realpathSync(process.argv[1]) === import.meta.filename) {
   const result = Object.fromEntries(Object.entries(REPOS).map(([name, repo]) => [name, choose(mirror(name), repo)]))
   writeFileSync(new URL('commits.json', import.meta.url), JSON.stringify(result, null, 2) + '\n')
 }

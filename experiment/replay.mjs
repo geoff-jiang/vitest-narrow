@@ -121,40 +121,41 @@ function restoreTimes(saved) {
   }
 }
 
-// Linux only: CPU seconds of every child this process has waited for, and their waited children.
-const ticks = () => Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }))
-function childCpu(hz = ticks()) {
-  const stat = fs.readFileSync('/proc/self/stat', 'utf8')
-  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
-  return { user: Number(fields[13]) / hz, system: Number(fields[14]) / hz }
+// The shell's `times` gives the CPU of its children and their waited children, on Linux and macOS.
+export const MEASURE = 'out=$1; shift; "$@"; rc=$?; times > "$out"; exit $rc'
+
+export function parseTimes(output) {
+  const [user, system] = output.trim().split('\n')[1].split(' ').map((time) => {
+    const [, minutes, seconds] = time.match(/^(\d+)m([\d.]+)s$/)
+    return 60 * Number(minutes) + Number(seconds)
+  })
+  return { cpuUserSec: user, cpuSystemSec: system }
 }
 
 async function run(checkout, command, logFile) {
   const report = `${logFile}.json`
+  const times = `${logFile}.times`
   fs.rmSync(report, { force: true })
+  fs.rmSync(times, { force: true })
   const [bin, ...args] = [...command, ...checkout.repo.args, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`]
   const env = childEnv([join(checkout.pkg, 'node_modules/.bin'), join(checkout.root, 'node_modules/.bin')])
   const fd = fs.openSync(logFile, 'w')
-  const hz = ticks()
   const loadBefore = os.loadavg()[0]
-  const cpu = childCpu(hz)
   const started = performance.now()
   const exitCode = await new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { cwd: checkout.pkg, env, stdio: ['ignore', fd, fd] })
+    const child = spawn('/bin/sh', ['-c', MEASURE, 'sh', times, bin, ...args], { cwd: checkout.pkg, env, stdio: ['ignore', fd, fd] })
     child.on('error', reject).on('exit', (code, signal) => resolve(code ?? signal))
   })
   const elapsedSec = (performance.now() - started) / 1000
-  const after = childCpu(hz)
   fs.closeSync(fd)
   const measured = {
     elapsedSec,
-    cpuUserSec: after.user - cpu.user,
-    cpuSystemSec: after.system - cpu.system,
+    ...(fs.existsSync(times) ? parseTimes(fs.readFileSync(times, 'utf8')) : {}),
     loadBefore,
     loadAfter: os.loadavg()[0],
     exitCode,
   }
-  if (fs.existsSync(report)) return { ...measured, ...parseReport(readJson(report), checkout.root) }
+  if (fs.existsSync(report)) return { ...measured, ...parseReport(readJson(report), fs.realpathSync(checkout.root)) }
   const output = fs.readFileSync(logFile, 'utf8')
   // Vitest writes no report when it selects nothing.
   if (exitCode === 0 && output.includes('No test files found')) {
@@ -163,11 +164,19 @@ async function run(checkout, command, logFile) {
   return { ...measured, error: `no test report: ${output.slice(-2000)}` }
 }
 
+function alive(pid) {
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+
 function lock() {
   const file = join(WORK, 'lock')
   if (fs.existsSync(file)) {
     const pid = Number(fs.readFileSync(file, 'utf8'))
-    if (fs.existsSync(`/proc/${pid}`)) throw new Error(`another replay is running (pid ${pid})`)
+    if (alive(pid)) throw new Error(`another replay is running (pid ${pid})`)
     fs.rmSync(file)
   }
   fs.writeFileSync(file, String(process.pid), { flag: 'wx' })
@@ -284,7 +293,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (fs.realpathSync(process.argv[1]) === import.meta.filename) {
   await main().catch((error) => {
     console.error(error.message)
     process.exitCode = 1

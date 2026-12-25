@@ -1,6 +1,6 @@
 # Replay
 
-Replays real commits of hono, TanStack `react-query` and msw's Node suite, and records how long each Vitest mode takes at each one. Needs Linux, Node 22 or later, git and network access.
+Replays real commits of hono, TanStack `react-query` and msw's Node suite, and records how long each Vitest mode takes at each one. Needs Node 22 or later (including `npx`), git, network access and a POSIX `/bin/sh`. Tried on Linux (WSL) only; macOS is untested.
 
 ```sh
 node experiment/replay.mjs hono              # or query, msw
